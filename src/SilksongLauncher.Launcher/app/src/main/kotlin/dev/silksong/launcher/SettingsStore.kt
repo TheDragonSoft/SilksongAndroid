@@ -149,11 +149,20 @@ class SettingsStore(context: Context) {
      */
     fun exportForGame(context: Context) {
         val dir = context.getExternalFilesDir(null) ?: return
+        val existing = File(dir, "game-settings.txt")
+        val existingPerfLog = runCatching {
+            existing.takeIf { it.isFile }?.readLines()
+                ?.firstOrNull { it.startsWith("$KEY_PERF_LOG=") }
+                ?.substringAfter('=')?.trim()
+        }.getOrNull()
         val text = buildString {
             val perf = perfOverlayMode
             append(KEY_PERF_OVERLAY).append('=').append(perf != PerfOverlayMode.OFF).append('\n')
             append(KEY_PERF_OVERLAY_MODE).append('=')
                 .append(if (perf == PerfOverlayMode.MINIMAL) MODE_MINIMAL else MODE_DETAILED).append('\n')
+            if (existingPerfLog != null) {
+                append(KEY_PERF_LOG).append('=').append(existingPerfLog).append('\n')
+            }
             append(KEY_SKIP_INTRO).append('=').append(skipIntro).append('\n')
             append(KEY_DUAL_SCREEN).append('=').append(dualScreen).append('\n')
             append(KEY_SHOW_TOP_HUD).append('=').append(showTopHud).append('\n')
@@ -182,6 +191,7 @@ class SettingsStore(context: Context) {
         const val KEY_AUTO_PUSH = "auto_push"
         const val KEY_PERF_OVERLAY = "perf_overlay"
         const val KEY_PERF_OVERLAY_MODE = "perf_overlay_mode"
+        const val KEY_PERF_LOG = "perf_log"
         const val MODE_MINIMAL = "minimal"
         const val MODE_DETAILED = "detailed"
         const val KEY_SKIP_INTRO = "skip_intro"
