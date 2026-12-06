@@ -57,3 +57,5 @@ src/SilksongLauncher.Launcher/app/src/main/assets/ondevice/
 
 # Benchmark scratch worktrees/temp copies (results JSONs may be kept or exported).
 tools/benchmarks/.work/
+__pycache__/
+*.pyc
