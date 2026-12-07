@@ -62,7 +62,24 @@
     <!-- Performance & visuals settings -->
     <string name="settings_section_perf">Performance &amp; Visuals</string>
     <string name="settings_perf_boost">90 FPS Booster (ADPF + GPU/GC tuning)</string>
-    <string name="settings_perf_boost_subtitle">Locks panel refresh rate, enables Android Performance Hints, trims Boehm GC slices, and disables unused 3D GPU features.</string>
+    <string name="settings_perf_boost_subtitle">Locks panel refresh rate, enables Android Performance Hints, trims Boehm GC slices, runs DarknessCamera at 1/4-res, and disables unused 3D features.</string>
+    <string name="settings_world_scale">World render scale (Native HUD)</string>
+    <string name="settings_world_scale_subtitle">Uses Silksong\'s built-in world scaler so masks, silk spool, map, and text stay 100% razor-sharp native resolution while boosting heavy Citadel scenes.</string>
+    <!-- Order matches SettingsStore.WorldScaleMode. -->
+    <string-array name="settings_world_scale_modes">
+        <item>Dynamic 90 FPS (Sharp HUD)</item>
+        <item>100% Native World</item>
+        <item>85% World / 100% HUD</item>
+        <item>75% World / 100% HUD</item>
+        <item>65% World / 100% HUD</item>
+    </string-array>
+    <string name="settings_shader_quality">Shader pipeline</string>
+    <string name="settings_shader_quality_subtitle">Mobile Optimized eliminates desktop GrabPass stalls on Adreno/Mali GPUs while keeping depth blur and lighting intact.</string>
+    <!-- Order matches SettingsStore.ShaderQualityMode. -->
+    <string-array name="settings_shader_quality_modes">
+        <item>Mobile Optimized (Recommended)</item>
+        <item>Desktop High</item>
+    </string-array>
     <string name="settings_target_fps">Frame rate cap</string>
     <string name="settings_target_fps_subtitle">Auto uses your screen\'s maximum refresh rate (90 Hz on Tab A9+).</string>
     <string-array name="settings_target_fps_modes">

@@ -159,6 +159,10 @@ class SettingsActivity : Activity() {
 
         bindSpinner(R.id.sp_visual_mode, R.array.settings_visual_modes, settings.visualMode,
             SettingsStore.VisualMode.values(), "visual mode") { settings.visualMode = it }
+        bindSpinner(R.id.sp_world_scale, R.array.settings_world_scale_modes, settings.worldScale,
+            SettingsStore.WorldScaleMode.values(), "world scale") { settings.worldScale = it }
+        bindSpinner(R.id.sp_shader_quality, R.array.settings_shader_quality_modes, settings.shaderQuality,
+            SettingsStore.ShaderQualityMode.values(), "shader quality") { settings.shaderQuality = it }
         bindSpinner(R.id.sp_target_fps, R.array.settings_target_fps_modes, settings.targetFps,
             SettingsStore.TargetFpsOption.values(), "target FPS") { settings.targetFps = it }
         bindSpinner(R.id.sp_resolution, R.array.settings_resolution_modes, settings.renderResolution,

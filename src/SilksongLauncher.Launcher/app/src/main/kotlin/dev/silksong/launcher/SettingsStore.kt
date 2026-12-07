@@ -56,10 +56,31 @@ class SettingsStore(context: Context) {
         }
     }
 
+    enum class WorldScaleMode(val key: String) {
+        DYNAMIC("dynamic"),
+        P100("100"),
+        P85("85"),
+        P75("75"),
+        P65("65"),
+        ;
+        companion object {
+            fun fromKey(k: String?): WorldScaleMode = values().firstOrNull { it.key == k } ?: P100
+        }
+    }
+
+    enum class ShaderQualityMode(val key: String) {
+        MOBILE("mobile"),
+        HIGH("high"),
+        ;
+        companion object {
+            fun fromKey(k: String?): ShaderQualityMode = values().firstOrNull { it.key == k } ?: MOBILE
+        }
+    }
+
     enum class BlurQuality(val key: String) {
         FULL("full"), REDUCED("reduced"), OFF("off");
         companion object {
-            fun fromKey(k: String?): BlurQuality = values().firstOrNull { it.key == k } ?: FULL
+            fun fromKey(k: String?): BlurQuality = values().firstOrNull { it.key == k } ?: REDUCED
         }
     }
 
@@ -212,8 +233,16 @@ class SettingsStore(context: Context) {
         get() = ResolutionOption.fromShortSide(prefs.getInt(KEY_RENDER_SHORT_SIDE, 0))
         set(value) { prefs.edit().putInt(KEY_RENDER_SHORT_SIDE, value.shortSide).apply() }
 
+    var worldScale: WorldScaleMode
+        get() = WorldScaleMode.fromKey(prefs.getString(KEY_WORLD_SCALE, WorldScaleMode.P100.key))
+        set(value) { prefs.edit().putString(KEY_WORLD_SCALE, value.key).apply() }
+
+    var shaderQuality: ShaderQualityMode
+        get() = ShaderQualityMode.fromKey(prefs.getString(KEY_SHADER_QUALITY, ShaderQualityMode.MOBILE.key))
+        set(value) { prefs.edit().putString(KEY_SHADER_QUALITY, value.key).apply() }
+
     var blurQuality: BlurQuality
-        get() = BlurQuality.fromKey(prefs.getString(KEY_BLUR_QUALITY, BlurQuality.FULL.key))
+        get() = BlurQuality.fromKey(prefs.getString(KEY_BLUR_QUALITY, BlurQuality.REDUCED.key))
         set(value) { prefs.edit().putString(KEY_BLUR_QUALITY, value.key).apply() }
 
     var bloomQuality: BloomQuality
@@ -267,6 +296,8 @@ class SettingsStore(context: Context) {
             append(KEY_WIDE_ASPECT).append('=').append(wideAspect).append('\n')
             append(KEY_DIRECT_PRESENT).append('=').append(directPresent).append('\n')
             append(KEY_PERF_BOOST).append('=').append(perfBoost).append('\n')
+            append(KEY_WORLD_SCALE).append('=').append(worldScale.key).append('\n')
+            append(KEY_SHADER_QUALITY).append('=').append(shaderQuality.key).append('\n')
             if (targetFps.fps > 0) append(KEY_TARGET_FPS).append('=').append(targetFps.fps).append('\n')
             if (renderResolution.shortSide > 0) append(KEY_RENDER_SHORT_SIDE).append('=').append(renderResolution.shortSide).append('\n')
             append(KEY_BLUR_QUALITY).append('=').append(blurQuality.key).append('\n')
@@ -308,6 +339,8 @@ class SettingsStore(context: Context) {
         const val KEY_DIRECT_PRESENT = "direct_present"
         const val KEY_PORTING_PROFILE = "porting_profile"
         const val KEY_PERF_BOOST = "perf_boost"
+        const val KEY_WORLD_SCALE = "world_scale"
+        const val KEY_SHADER_QUALITY = "shader_quality"
         const val KEY_TARGET_FPS = "target_fps"
         const val KEY_RENDER_SHORT_SIDE = "render_short_side"
         const val KEY_BLUR_QUALITY = "blur_quality"
