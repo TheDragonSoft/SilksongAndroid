@@ -148,7 +148,7 @@ def generate_dashboard(db_path: Path = DB_PATH, out_html: Path = DEFAULT_HTML) -
     <p class="desc">Real cold end-to-end compile logs on SM-X210. Combines 60-DLL pruning, Unity 6 Full Generic Sharing, tiered -O0/-Os, Phase C runtime PCH, and single-pass awk hash-diff.</p>
     <div class="legend">
       <span><i class="leg-dot" style="background:var(--c-1)"></i>Before (Upstream 2.1.0)</span>
-      <span><i class="leg-dot" style="background:var(--c-3)"></i>After (Optimized Fastest)</span>
+      <span><i class="leg-dot" style="background:var(--c-good)"></i>After (Optimized Fastest)</span>
     </div>
     <div id="portPhaseChart"></div>
   </section>
@@ -293,7 +293,7 @@ document.getElementById('kpiGrid').innerHTML = kpis.map(k => `
     const wA = Math.max(4, (p.a / p.b) * barW);
     svg += `<text x="${{leftW-8}}" y="${{y+15}}" text-anchor="end" fill="var(--c-fg)" font-size="11" font-weight="${{i===0?700:500}}">${{p.name}}</text>`;
     svg += `<rect x="${{leftW}}" y="${{y+2}}" width="${{wB}}" height="10" rx="3" fill="var(--c-1)" opacity="0.72"/>`;
-    svg += `<rect x="${{leftW}}" y="${{y+14}}" width="${{wA}}" height="11" rx="3" fill="var(--c-3)"/>`;
+    svg += `<rect x="${{leftW}}" y="${{y+14}}" width="${{wA}}" height="11" rx="3" fill="var(--c-good)"/>`;
     svg += `<text x="${{leftW + barW + 8}}" y="${{y+11}}" fill="var(--c-muted)" font-size="10">${{p.fmt(p.b)}} → <tspan fill="var(--c-fg)" font-weight="650">${{p.fmt(p.a)}}</tspan></text>`;
     svg += `<text x="${{leftW + barW + 8}}" y="${{y+23}}" fill="var(--c-good)" font-size="10" font-weight="700">${{pct}}% (${{spd}}× faster)</text>`;
   }});
@@ -324,7 +324,7 @@ document.getElementById('kpiGrid').innerHTML = kpis.map(k => `
     const pct = ((it.a - it.b) / it.b * 100).toFixed(1);
     svg += `<text x="${{leftW-8}}" y="${{y+15}}" text-anchor="end" fill="var(--c-fg)" font-size="10.8">${{it.name}}</text>`;
     svg += `<rect x="${{leftW}}" y="${{y+4}}" width="${{barW}}" height="14" rx="3" fill="var(--c-sec)" stroke="var(--c-border)" stroke-width="0.8"/>`;
-    svg += `<rect x="${{leftW}}" y="${{y+4}}" width="${{wA}}" height="14" rx="3" fill="var(--c-3)"/>`;
+    svg += `<rect x="${{leftW}}" y="${{y+4}}" width="${{wA}}" height="14" rx="3" fill="var(--c-good)"/>`;
     svg += `<text x="${{leftW + barW + 8}}" y="${{y+14.5}}" fill="var(--c-muted)" font-size="10">${{fmtVal(it.b, it.unit)}} → <tspan fill="var(--c-fg)" font-weight="650">${{fmtVal(it.a, it.unit)}}</tspan> <tspan fill="var(--c-good)" font-weight="700">(${{it.note}})</tspan></text>`;
   }});
   svg += `</svg>`;
@@ -404,16 +404,16 @@ renderRuntimeChart();
     {{ name: 'Peak PSS RAM (MB)',  b: 773.9,  a: 664.5, unit: 'MB' }},
     {{ name: 'Staged DLLs',        b: 189,    a: 129,   unit: 'DLLs' }},
   ];
-  const W = 360, rowH = 38, leftW = 115, rightW = 108, barW = W - leftW - rightW;
+  const W = 360, rowH = 38, leftW = 104, rightW = 124, barW = W - leftW - rightW;
   const H = fp.length * rowH + 8;
   let svg = `<svg class="chart" viewBox="0 0 ${{W}} ${{H}}" height="${{H}}">`;
   fp.forEach((f, i) => {{
     const y = 4 + i * rowH;
     const wA = Math.max(4, (f.a / f.b) * barW);
     const pct = ((f.a - f.b) / f.b * 100).toFixed(1);
-    svg += `<text x="${{leftW-6}}" y="${{y+16}}" text-anchor="end" fill="var(--c-fg)" font-size="10.2">${{f.name}}</text>`;
+    svg += `<text x="${{leftW-6}}" y="${{y+16}}" text-anchor="end" fill="var(--c-fg)" font-size="10.0">${{f.name}}</text>`;
     svg += `<rect x="${{leftW}}" y="${{y+3}}" width="${{barW}}" height="9" rx="2.5" fill="var(--c-1)" opacity="0.68"/>`;
-    svg += `<rect x="${{leftW}}" y="${{y+14}}" width="${{wA}}" height="10" rx="2.5" fill="var(--c-3)"/>`;
+    svg += `<rect x="${{leftW}}" y="${{y+14}}" width="${{wA}}" height="10" rx="2.5" fill="var(--c-good)"/>`;
     svg += `<text x="${{leftW+barW+6}}" y="${{y+12}}" fill="var(--c-muted)" font-size="9.5">${{fmtVal(f.b,f.unit)}} → <tspan fill="var(--c-fg)" font-weight="650">${{fmtVal(f.a,f.unit)}}</tspan></text>`;
     svg += `<text x="${{leftW+barW+6}}" y="${{y+24}}" fill="var(--c-good)" font-size="9.5" font-weight="700">${{pct}}%</text>`;
   }});
