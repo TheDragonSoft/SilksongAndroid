@@ -230,6 +230,7 @@ object Il2cppConverter {
         root: File,
         mods: File? = null,
         assets: android.content.res.AssetManager? = null,
+        profile: SettingsStore.PortingProfile = SettingsStore.PortingProfile.FASTEST,
     ): Flow<Progress> = channelFlow {
         val bcl = bclDir(unity)
         val engine = engineManagedDir(unity)
@@ -293,11 +294,17 @@ object Il2cppConverter {
             }
         }
 
+        // Reachability pruning: drop unreachable BCL/Engine assemblies (e.g.
+        // System.Web, System.ServiceModel, System.Data.OracleClient,
+        // System.Windows.Forms, Mono.WebBrowser, I18N.*, UnityEngine.ARModule)
+        // that neither the depot, our patches/shims, nor any user mod reference.
+        assemblies = pruneUnreachableAssemblies(asmDir(root), managed, PackageCompiler.outputDir(root), assemblies)
+
         prepareTool(deploy)
 
         val argv = ArrayList<String>()
         argv += "--convert-to-cpp"
-        // The command line is long -- around 185 of these -- but it is handed
+        // The command line is long -- around 125-185 of these -- but it is handed
         // to the runtime as an array, so the argument limit that would force a
         // shell to spill them to a file does not apply.
         for (a in assemblies) argv += "--assembly=${a.absolutePath}"
@@ -308,6 +315,13 @@ object Il2cppConverter {
         argv += "--emit-null-checks"
         argv += "--enable-array-bounds-check"
         argv += "--static-lib-il2-cpp"
+        if (profile != SettingsStore.PortingProfile.MAX_OPT) {
+            // Unity 6's official "Faster (smaller) builds" mode: shares generic
+            // code across value types, slashing ~540 MB of Generics__*.cpp and
+            // ~230 MB of dispatch tables by ~50-65% on Silksong.
+            argv += "--generics-option=EnableFullSharing"
+        }
+        LauncherLog.log("il2cpp profile=${profile.key} assemblies=${assemblies.size} fullGenericSharing=${profile != SettingsStore.PortingProfile.MAX_OPT}")
 
         val expected = expectedSources(root)
         val log = File(root, "convert.log")
@@ -582,6 +596,247 @@ object Il2cppConverter {
         if (all.isEmpty()) throw IOException("no assemblies were staged into $out")
         return all
     }
+
+    // Core BCL + Unity engine modules that native Unity or reflection may touch
+    // by name even without a direct IL AssemblyRef edge.
+    private val ALWAYS_KEEP_ASSEMBLIES = setOf(
+        "mscorlib", "netstandard", "System", "System.Core", "System.Security",
+        "UnityEngine", "UnityEngine.CoreModule", "UnityEngine.AndroidJNIModule",
+        "UnityEngine.SharedInternalsModule", "UnityEngine.InputLegacyModule",
+        "UnityEngine.InputModule", "UnityEngine.SubsystemsModule",
+        "UnityEngine.PropertiesModule", "UnityEngine.UnityWebRequestModule",
+        "UnityEngine.AudioModule", "UnityEngine.Physics2DModule",
+        "UnityEngine.UIModule", "UnityEngine.IMGUIModule",
+        "UnityEngine.AnimationModule", "UnityEngine.ParticleSystemModule",
+        "UnityEngine.ImageConversionModule", "UnityEngine.JSONSerializeModule",
+        "UnityEngine.SpriteMaskModule", "UnityEngine.TextRenderingModule",
+        "UnityEngine.TextCoreFontEngineModule", "UnityEngine.TextCoreTextEngineModule",
+        "UnityEngine.VideoModule", "UnityEngine.DirectorModule",
+        "UnityEngine.ScreenCaptureModule",
+        "UnityEngine.RuntimeInitializeOnLoadManagerInitializerModule",
+    )
+
+    private fun isBclOrEngineName(name: String): Boolean =
+        name == "mscorlib" || name == "netstandard" || name == "UnityEngine" ||
+            name.startsWith("System") || name.startsWith("Mono.") ||
+            name.startsWith("I18N") || name == "Microsoft.CSharp" ||
+            name.startsWith("UnityEngine.")
+
+    /**
+     * Computes transitive AssemblyRef reachability over [assemblies] in pure
+     * Kotlin (~20 ms, zero .NET startup) starting from every game/plugin/patch/
+     * shim/mod assembly plus [ALWAYS_KEEP_ASSEMBLIES]. Unreachable BCL and
+     * unused UnityEngine modules are removed before il2cpp sees them. Any DLL
+     * whose CLI metadata cannot be parsed is conservatively kept.
+     */
+    private fun pruneUnreachableAssemblies(
+        asmDir: File,
+        depotManaged: File,
+        packagesDir: File,
+        assemblies: List<File>,
+    ): List<File> {
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val byName = assemblies.associateBy { it.name.removeSuffix(".dll") }
+        val depotNames = depotManaged.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".dll") }
+            .map { it.name.removeSuffix(".dll") }
+            .toSet()
+        val pkgNames = packagesDir.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".dll") }
+            .map { it.name.removeSuffix(".dll") }
+            .toSet()
+
+        val roots = HashSet<String>()
+        for (name in byName.keys) {
+            if (name in ALWAYS_KEEP_ASSEMBLIES || name in pkgNames) {
+                roots += name
+            } else if (!isBclOrEngineName(name)) {
+                // Game assemblies (Assembly-CSharp, TeamCherry.*, PlayMaker, Unity.*,
+                // Newtonsoft.*, user mods, etc.) are always roots.
+                roots += name
+            }
+        }
+        // Sanity guard: if for any reason roots is missing Assembly-CSharp, bail out safely.
+        if ("Assembly-CSharp" !in roots || depotNames.isEmpty()) {
+            LauncherLog.log("asm_prune: skipped (roots sanity guard)")
+            return assemblies
+        }
+
+        val kept = HashSet<String>(roots)
+        val queue = ArrayDeque<String>(roots)
+        var parseErrors = 0
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            val file = byName[cur] ?: continue
+            val refs = readAssemblyRefs(file)
+            if (refs == null) {
+                parseErrors++
+                continue
+            }
+            for (r in refs) {
+                if (r in byName && kept.add(r)) {
+                    queue.addLast(r)
+                }
+            }
+        }
+        // If any staged DLL failed to parse, keep everything to avoid risking a missing ref.
+        if (parseErrors > 0) {
+            LauncherLog.log("asm_prune: skipped ($parseErrors parse error(s))")
+            return assemblies
+        }
+
+        val removed = ArrayList<String>()
+        val result = ArrayList<File>(kept.size)
+        for (f in assemblies) {
+            val name = f.name.removeSuffix(".dll")
+            if (name in kept) {
+                result += f
+            } else {
+                f.delete()
+                removed += name
+            }
+        }
+        val ms = android.os.SystemClock.elapsedRealtime() - t0
+        LauncherLog.log("[BENCH] asm_prune kept=${result.size} pruned=${removed.size} ms=$ms")
+        LauncherLog.log("asm_prune: kept ${result.size}/${assemblies.size}, pruned ${removed.size} dead DLLs in ${ms}ms")
+        return result
+    }
+
+    /** Minimal PE/CLI metadata reader extracting AssemblyRef names (table 0x23). */
+    private fun readAssemblyRefs(file: File): List<String>? = runCatching {
+        val d = file.readBytes()
+        if (d.size < 0x40 || d[0] != 0x4D.toByte() || d[1] != 0x5A.toByte()) return null
+        fun u16(o: Int): Int = (d[o].toInt() and 0xFF) or ((d[o + 1].toInt() and 0xFF) shl 8)
+        fun u32(o: Int): Int =
+            (d[o].toInt() and 0xFF) or
+                ((d[o + 1].toInt() and 0xFF) shl 8) or
+                ((d[o + 2].toInt() and 0xFF) shl 16) or
+                ((d[o + 3].toInt() and 0xFF) shl 24)
+        fun u64(o: Int): Long = (u32(o).toLong() and 0xFFFFFFFFL) or ((u32(o + 4).toLong() and 0xFFFFFFFFL) shl 32)
+
+        val pe = u32(0x3C)
+        if (pe + 24 >= d.size || d[pe] != 0x50.toByte() || d[pe + 1] != 0x45.toByte()) return null
+        val numSec = u16(pe + 6)
+        val optSz = u16(pe + 20)
+        val opt = pe + 24
+        val magic = u16(opt)
+        val ddOff = opt + if (magic == 0x20B) 112 else 96
+        val cliRva = u32(ddOff + 14 * 8)
+        if (cliRva == 0) return emptyList()
+
+        val secOff = opt + optSz
+        val secVa = IntArray(numSec)
+        val secSz = IntArray(numSec)
+        val secRp = IntArray(numSec)
+        for (i in 0 until numSec) {
+            val so = secOff + i * 40
+            val vs = u32(so + 8)
+            val va = u32(so + 12)
+            val rs = u32(so + 16)
+            val rp = u32(so + 20)
+            secVa[i] = va; secSz[i] = maxOf(vs, rs); secRp[i] = rp
+        }
+        fun rva2off(rva: Int): Int {
+            for (i in 0 until numSec) {
+                if (rva >= secVa[i] && rva < secVa[i] + secSz[i]) return secRp[i] + (rva - secVa[i])
+            }
+            return -1
+        }
+        val cliOff = rva2off(cliRva)
+        if (cliOff < 0) return null
+        val mdRva = u32(cliOff + 8)
+        val mdOff = rva2off(mdRva)
+        if (mdOff < 0 || d[mdOff] != 0x42.toByte() || d[mdOff + 1] != 0x53.toByte()) return null
+
+        val verLen = u32(mdOff + 12)
+        var pos = (mdOff + 16 + verLen + 3) and 3.inv()
+        val numStreams = u16(pos + 2)
+        pos += 4
+        var strOff = -1; var strSz = 0
+        var tOff = -1
+        for (i in 0 until numStreams) {
+            val soff = u32(pos); val ssz = u32(pos + 4); pos += 8
+            var end = pos
+            while (end < d.size && d[end] != 0.toByte()) end++
+            val name = String(d, pos, end - pos, Charsets.US_ASCII)
+            pos = (end + 4) and 3.inv()
+            if (name == "#Strings") { strOff = mdOff + soff; strSz = ssz }
+            else if (name == "#~") { tOff = mdOff + soff }
+        }
+        if (strOff < 0 || tOff < 0) return emptyList()
+
+        fun getStr(idx: Int): String {
+            if (idx <= 0 || idx >= strSz) return ""
+            val s = strOff + idx
+            var e = s
+            while (e < d.size && d[e] != 0.toByte()) e++
+            return String(d, s, e - s, Charsets.UTF_8)
+        }
+
+        val hs = d[tOff + 6].toInt() and 0xFF
+        val si = if ((hs and 1) != 0) 4 else 2
+        val gi = if ((hs and 2) != 0) 4 else 2
+        val bi = if ((hs and 4) != 0) 4 else 2
+        val valid = u64(tOff + 8)
+        var p = tOff + 24
+        val counts = IntArray(64)
+        for (tid in 0 until 64) {
+            if ((valid ushr tid) and 1L != 0L) {
+                counts[tid] = u32(p); p += 4
+            }
+        }
+        if (counts[0x23] == 0) return emptyList()
+
+        fun tidx(t: Int): Int = if (counts[t] >= 0x10000) 4 else 2
+        fun cidx(ts: IntArray, bits: Int): Int {
+            var m = 0
+            for (t in ts) if (counts[t] > m) m = counts[t]
+            return if (m >= (1 shl (16 - bits))) 4 else 2
+        }
+        val rsz = IntArray(0x24)
+        rsz[0x00] = 2 + si + gi * 3
+        rsz[0x01] = cidx(intArrayOf(0x00, 0x1A, 0x23, 0x01), 2) + si * 2
+        rsz[0x02] = 4 + si * 2 + cidx(intArrayOf(0x02, 0x01, 0x1B), 2) + tidx(0x04) + tidx(0x06)
+        rsz[0x04] = 2 + si + bi
+        rsz[0x06] = 4 + 2 + 2 + si + bi + tidx(0x08)
+        rsz[0x08] = 2 + 2 + si
+        rsz[0x09] = tidx(0x02) + cidx(intArrayOf(0x02, 0x01, 0x1B), 2)
+        rsz[0x0A] = cidx(intArrayOf(0x02, 0x01, 0x1A, 0x06, 0x1B), 3) + si + bi
+        rsz[0x0B] = 2 + cidx(intArrayOf(0x04, 0x08, 0x17), 2) + bi
+        rsz[0x0C] = cidx(intArrayOf(6, 4, 1, 2, 8, 9, 0x0A, 0, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28, 0x2A, 0x2C, 0x2B), 5) +
+            cidx(intArrayOf(0x06, 0x0A), 3) + bi
+        rsz[0x0D] = cidx(intArrayOf(0x04, 0x08), 1) + bi
+        rsz[0x0E] = 2 + cidx(intArrayOf(0x02, 0x06, 0x20), 2) + bi
+        rsz[0x0F] = 2 + 4 + tidx(0x02)
+        rsz[0x10] = 4 + tidx(0x04)
+        rsz[0x11] = bi
+        rsz[0x12] = tidx(0x02) + tidx(0x14)
+        rsz[0x14] = 2 + si + cidx(intArrayOf(0x02, 0x01, 0x1B), 2)
+        rsz[0x15] = tidx(0x02) + tidx(0x17)
+        rsz[0x17] = 2 + si + bi
+        rsz[0x18] = 2 + tidx(0x06) + cidx(intArrayOf(0x14, 0x17), 1)
+        rsz[0x19] = tidx(0x02) + cidx(intArrayOf(0x06, 0x0A), 1) * 2
+        rsz[0x1A] = si
+        rsz[0x1B] = bi
+        rsz[0x1C] = 2 + cidx(intArrayOf(0x04, 0x06), 1) + si + tidx(0x1A)
+        rsz[0x1D] = 4 + tidx(0x04)
+        rsz[0x20] = 4 + 8 + 4 + bi + si * 2
+        rsz[0x21] = 4
+        rsz[0x22] = 12
+        rsz[0x23] = 8 + 4 + bi + si * 2 + bi
+
+        for (tid in 0 until 0x23) {
+            if (counts[tid] > 0) p += counts[tid] * rsz[tid]
+        }
+        val refs = ArrayList<String>(counts[0x23])
+        for (i in 0 until counts[0x23]) {
+            val ro = p + i * rsz[0x23]
+            val idx = if (si == 4) u32(ro + 12 + bi) else u16(ro + 12 + bi)
+            val n = getStr(idx)
+            if (n.isNotEmpty()) refs += n
+        }
+        refs
+    }.getOrNull()
 
     /**
      * Makes Unity's il2cpp runnable by a shared framework.

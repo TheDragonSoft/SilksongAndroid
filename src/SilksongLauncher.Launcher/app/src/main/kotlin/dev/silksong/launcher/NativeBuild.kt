@@ -65,6 +65,7 @@ object NativeBuild {
         root: File,
         assets: android.content.res.AssetManager,
         install: File? = null,
+        profile: SettingsStore.PortingProfile = SettingsStore.PortingProfile.FASTEST,
     ): Flow<Progress> =
         channelFlow {
             if (!Il2cppConverter.cppDir(root).isDirectory) {
@@ -132,7 +133,10 @@ object NativeBuild {
                     // ROOT is where the build's own output goes; the rest name
                     // the inputs, which live in other storage areas. See stage.
                     env = Toolchain.environment(toolchain) +
-                        mapOf("ROOT" to root.absolutePath) + pieces,
+                        mapOf(
+                            "ROOT" to root.absolutePath,
+                            "PORTING_PROFILE" to profile.key,
+                        ) + pieces,
                 ) { line ->
                     // Flushed per line, not per buffer. The script emits only
                     // a couple of dozen lines over sixteen minutes, so this

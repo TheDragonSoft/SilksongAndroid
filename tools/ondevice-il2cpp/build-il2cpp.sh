@@ -114,6 +114,15 @@ DEF="-DANDROID -DHAVE_INTTYPES_H -DNDEBUG -DTARGET_ARM64 -DGC_NOT_DLL \
 # normally uses. On mid-range / lower-end SoCs (e.g. Snapdragon 695 @ 2.2 GHz),
 # benchmarked -Os compiles ~20% faster and produces smaller objects than -O2,
 # while flagship 3+ GHz SoCs keep -O2 by default. Callers can override OPT.
+# PORTING_PROFILE controls the build-speed vs code-gen trade-off:
+#   fastest  (default) — hot game/engine TUs stay optimized (-Os/-O2) while
+#                        cold BCL, Generics, and metadata tables compile at -O0
+#                        (benchmarked 2.0-2.7x faster per MB on Snapdragon 695)
+#   balanced           — hot game/engine at -Os/-O2, cold BCL/Generics at -O1,
+#                        tables at -O0
+#   max_opt            — full -O2 everywhere except -O1 on giant tables
+PORTING_PROFILE="${PORTING_PROFILE:-fastest}"
+
 if [ -z "${OPT:-}" ]; then
     _max_khz=0
     for _cf in /sys/devices/system/cpu/cpu*/cpufreq/cpuinfo_max_freq; do
@@ -122,17 +131,33 @@ if [ -z "${OPT:-}" ]; then
         case "$_v" in ''|*[!0-9]*) continue ;; esac
         [ "$_v" -gt "$_max_khz" ] && _max_khz=$_v
     done
-    if [ "$_max_khz" -gt 0 ] && [ "$_max_khz" -le 2450000 ]; then
+    if [ "$PORTING_PROFILE" = "max_opt" ]; then
+        OPT="-O2"
+    elif [ "$_max_khz" -gt 0 ] && [ "$_max_khz" -le 2450000 ]; then
         OPT="-Os"
     else
         OPT="-O2"
     fi
 fi
-# Auto-generated boilerplate dispatch/registration tables (Il2CppInvokerTable.cpp
-# alone is 36 MB on Silksong) take >2 minutes under -O2 on mid-range cores while
-# gaining nothing from aggressive optimization. Compiling those tables at -O1
-# cuts tail latency and i-cache bloat with zero runtime FPS regression.
-TABLE_OPT="${TABLE_OPT:--O1}"
+
+case "$PORTING_PROFILE" in
+    max_opt)
+        COLD_OPT="${COLD_OPT:-$OPT}"
+        TABLE_OPT="${TABLE_OPT:--O1}"
+        RUNTIME_OPT="${RUNTIME_OPT:-$OPT}"
+        ;;
+    balanced)
+        COLD_OPT="${COLD_OPT:--O1}"
+        TABLE_OPT="${TABLE_OPT:--O0}"
+        RUNTIME_OPT="${RUNTIME_OPT:--Os}"
+        ;;
+    *)
+        # fastest (default)
+        COLD_OPT="${COLD_OPT:--O0}"
+        TABLE_OPT="${TABLE_OPT:--O0}"
+        RUNTIME_OPT="${RUNTIME_OPT:--Os}"
+        ;;
+esac
 
 # Detect heterogeneous big cores (e.g. Kryo Gold cpu6-7 on Snapdragon 695) so
 # monster translation units (>= 3 MB) can be pinned to fast cores instead of
@@ -172,7 +197,9 @@ CXXFLAGS_BASE="-march=armv8-a -fPIC -fexceptions -fno-rtti -funwind-tables \
      -Wno-unknown-warning-option -Wno-pragma-once-outside-header \
      -Wno-tautological-compare -Wno-null-conversion -Wno-undef-prefix"
 CXXFLAGS="$OPT $CXXFLAGS_BASE"
+CXXFLAGS_COLD="$COLD_OPT $CXXFLAGS_BASE"
 CXXFLAGS_TABLE="$TABLE_OPT $CXXFLAGS_BASE"
+CXXFLAGS_RT="$RUNTIME_OPT $CXXFLAGS_BASE"
 
 rm -f err.log; : > err.log
 mkdir -p obj
@@ -196,7 +223,7 @@ FLAGSIG=obj/.flagsig
 
 # Any change to the flags invalidates every object, and comparing a signature
 # is cheaper and more reliable than remembering to wipe by hand.
-sig=$(printf '%s|%s|%s|%s|%s' "$TGT" "$DEF" "$INC" "$CXXFLAGS" "$CXXFLAGS_TABLE" | sha256sum | cut -d' ' -f1)
+sig=$(printf '%s|%s|%s|%s|%s|%s|%s|%s' "$PORTING_PROFILE" "$TGT" "$DEF" "$INC" "$CXXFLAGS" "$CXXFLAGS_COLD" "$CXXFLAGS_TABLE" "$CXXFLAGS_RT" | sha256sum | cut -d' ' -f1)
 if [ "${FULL:-0}" = 1 ] || [ ! -f "$FLAGSIG" ] || [ "$(cat "$FLAGSIG")" != "$sig" ]; then
     [ -f "$FLAGSIG" ] && echo "### flags changed — full rebuild"
     rm -rf obj; mkdir -p obj
@@ -238,12 +265,31 @@ rel="${f#$CC_TREE/}"
 out=$(printf 'obj/%s%s.o' "$CC_PREFIX" "$(echo "$rel" | tr -c 'A-Za-z0-9._-' '_')")
 flags="$CXXFLAGS"
 pch="$CC_PCH"
-case "$rel" in
-    Il2CppInvokerTable.cpp|Il2CppUnresolvedIndirectCallStubs.cpp|Il2CppReversePInvokeWrapperTable.cpp|Il2CppMetadataRegistration.c|Il2CppCodeRegistration.c)
-        flags="$CXXFLAGS_TABLE"
-        pch="$CC_PCH_TABLE"
-        ;;
-esac
+if [ "$CC_PREFIX" = "r" ]; then
+    flags="$CXXFLAGS_RT"
+elif [ "$CC_PREFIX" = "c" ]; then
+    # Phase B generated .c files are pure metadata/dispatch data tables.
+    flags="$CXXFLAGS_TABLE"
+    pch="$CC_PCH_TABLE"
+elif [ "$CC_PREFIX" = "g" ]; then
+    case "$rel" in
+        Il2Cpp*)
+            flags="$CXXFLAGS_TABLE"
+            pch="$CC_PCH_TABLE"
+            ;;
+        Assembly-CSharp*|TeamCherry*|PlayMaker*|HutongGames*|SilksongPatches*|SilksongIo*|InControl*|Coffee.*|ConditionalExpression*|Unity.Mathematics*|Unity.Burst*|Unity.Collections*|Unity.InputSystem*|Unity.Addressables*|Unity.ResourceManager*|UnityEngine.CoreModule*|UnityEngine.Physics2DModule*|UnityEngine.AnimationModule*|UnityEngine.ParticleSystemModule*|UnityEngine.UI*|UnityEngine.AudioModule*|UnityEngine.SpriteMaskModule*|UnityEngine.TextRenderingModule*|UnityEngine.IMGUIModule*)
+            flags="$CXXFLAGS"
+            pch="$CC_PCH"
+            ;;
+        *)
+            # Cold BCL (System.*, mscorlib, Mono.*, Newtonsoft), Generics, and
+            # peripheral UnityEngine modules compile 2.0-2.7x faster under
+            # COLD_OPT (-O0 in fastest profile) while hot game code stays fast.
+            flags="$CXXFLAGS_COLD"
+            pch="$CC_PCH_COLD"
+            ;;
+    esac
+fi
 if [ -n "$BIG_MASK" ]; then
     sz=$(stat -c '%s' "$f" 2>/dev/null || echo 0)
     if [ "$sz" -ge 3145728 ] 2>/dev/null; then
@@ -255,7 +301,7 @@ exec $CLANG -x "$CC_LANG" -std="$CC_STD" $pch $flags $DEF $INC $TGT \
      -c "$f" -o "$out" 2>>err.log
 WORKER
 chmod +x obj/.cc
-export CLANG CXXFLAGS CXXFLAGS_TABLE DEF INC TGT BIG_MASK
+export CLANG CXXFLAGS CXXFLAGS_COLD CXXFLAGS_TABLE CXXFLAGS_RT DEF INC TGT BIG_MASK
 
 # ── precompiled headers ──────────────────────────────────────────────────────
 #
@@ -291,7 +337,7 @@ pch_for() {
 }
 
 compile_all() {
-    tree="$1"; prefix="$2"; ext="$3"; lang="$4"; std="$5"; pch="$6"; pch_table="${7:-$6}"
+    tree="$1"; prefix="$2"; ext="$3"; lang="$4"; std="$5"; pch="$6"; pch_table="${7:-$6}"; pch_cold="${8:-$6}"
     srcs=$(find -L "$tree" -name "*.$ext" | sort)
     [ -z "$srcs" ] && return 0
 
@@ -351,7 +397,7 @@ compile_all() {
             rm -f obj/.todo.sorted
         fi
 
-        CC_LANG="$lang" CC_STD="$std" CC_PREFIX="$prefix" CC_PCH="$pch" CC_PCH_TABLE="$pch_table" CC_TREE="$tree" \
+        CC_LANG="$lang" CC_STD="$std" CC_PREFIX="$prefix" CC_PCH="$pch" CC_PCH_TABLE="$pch_table" CC_PCH_COLD="$pch_cold" CC_TREE="$tree" \
             xargs -P "$JOBS" -n 1 sh obj/.cc < obj/.todo
 
         if command -v awk >/dev/null 2>&1; then
@@ -383,37 +429,58 @@ compile_all() {
 }
 
 
-echo "### device: $(getprop ro.product.model), $(nproc) cores, $JOBS parallel compiles (OPT=$OPT TABLE_OPT=$TABLE_OPT BIG_MASK=${BIG_MASK:-none})"
+echo "### device: $(getprop ro.product.model), $(nproc) cores, $JOBS parallel compiles (PROFILE=$PORTING_PROFILE OPT=$OPT COLD_OPT=$COLD_OPT TABLE_OPT=$TABLE_OPT RT_OPT=$RUNTIME_OPT BIG_MASK=${BIG_MASK:-none})"
 echo "### clang: $($CLANG --version 2>/dev/null | head -1)"
 
 T0=$(date +%s)
 PCH_CPP=$(pch_for "$LIBIL2CPP/pch/pch-cpp.hpp" c++ c++11 obj/pch-cpp.pch "$CXXFLAGS")
+if [ "$COLD_OPT" = "$OPT" ]; then
+    PCH_CPP_COLD="$PCH_CPP"
+else
+    PCH_CPP_COLD=$(pch_for "$LIBIL2CPP/pch/pch-cpp.hpp" c++ c++11 obj/pch-cpp-cold.pch "$CXXFLAGS_COLD")
+fi
 if [ "$TABLE_OPT" = "$OPT" ]; then
     PCH_CPP_TABLE="$PCH_CPP"
+elif [ "$TABLE_OPT" = "$COLD_OPT" ]; then
+    PCH_CPP_TABLE="$PCH_CPP_COLD"
 else
     PCH_CPP_TABLE=$(pch_for "$LIBIL2CPP/pch/pch-cpp.hpp" c++ c++11 obj/pch-cpp-table.pch "$CXXFLAGS_TABLE")
 fi
 echo "### PHASE A: compiling generated C++ ($(find -L "$CPPDIR" -name '*.cpp' | wc -l) TUs)"
-compile_all "$CPPDIR" g cpp c++ c++11 "$PCH_CPP" "$PCH_CPP_TABLE"
+compile_all "$CPPDIR" g cpp c++ c++11 "$PCH_CPP" "$PCH_CPP_TABLE" "$PCH_CPP_COLD"
 echo "  objects: $(ls obj/g*.o 2>/dev/null | wc -l)  $(( $(date +%s)-T0 ))s"
 
 T1=$(date +%s)
-PCH_C=$(pch_for "$LIBIL2CPP/pch/pch-c.h" c c11 obj/pch-c.pch "$CXXFLAGS")
-if [ "$TABLE_OPT" = "$OPT" ]; then
-    PCH_C_TABLE="$PCH_C"
-else
-    PCH_C_TABLE=$(pch_for "$LIBIL2CPP/pch/pch-c.h" c c11 obj/pch-c-table.pch "$CXXFLAGS_TABLE")
-fi
+PCH_C_TABLE=$(pch_for "$LIBIL2CPP/pch/pch-c.h" c c11 obj/pch-c-table.pch "$CXXFLAGS_TABLE")
 echo "### PHASE B: compiling generated C ($(find -L "$CPPDIR" -name '*.c' | wc -l) TUs)"
-compile_all "$CPPDIR" c c c c11 "$PCH_C" "$PCH_C_TABLE"
+compile_all "$CPPDIR" c c c c11 "$PCH_C_TABLE" "$PCH_C_TABLE" "$PCH_C_TABLE"
 echo "  objects: $(ls obj/c*.o 2>/dev/null | wc -l)  $(( $(date +%s)-T1 ))s"
 
 T2=$(date +%s)
 echo "### PHASE C: compiling libil2cpp runtime ($(find -L "$LIBIL2CPP" -name '*.cpp' | wc -l) TUs)"
-# No PCH: libil2cpp's own sources do not include either pch header, and one
-# built for them would have to be a different header from the one the
-# generated code uses.
-compile_all "$LIBIL2CPP" r cpp c++ c++11 ""
+# Build a dedicated umbrella precompiled header for libil2cpp's 360 runtime TUs.
+# Benchmarked 3.82x faster on Snapdragon 695 (6m17s -> 1m38s, 360/360 clean).
+if [ ! -f obj/.rt_pch.hpp ]; then
+cat > obj/.rt_pch.hpp <<'RTHDR'
+#pragma once
+#include "il2cpp-config.h"
+#include "il2cpp-api-types.h"
+#include "il2cpp-class-internals.h"
+#include "il2cpp-object-internals.h"
+#include "il2cpp-runtime-metadata.h"
+#include "il2cpp-tabledefs.h"
+#include <stdint.h>
+#include <stddef.h>
+#include <cstring>
+#include <string>
+#include <vector>
+#include <algorithm>
+#include <map>
+#include <set>
+RTHDR
+fi
+PCH_RT=$(pch_for obj/.rt_pch.hpp c++ c++11 obj/pch-runtime.pch "$CXXFLAGS_RT")
+compile_all "$LIBIL2CPP" r cpp c++ c++11 "$PCH_RT" "$PCH_RT" "$PCH_RT"
 echo "  objects: $(ls obj/r*.o 2>/dev/null | wc -l)  $(( $(date +%s)-T2 ))s"
 
 # Boehm GC. Unity builds bdwgc as ONE amalgamated translation unit

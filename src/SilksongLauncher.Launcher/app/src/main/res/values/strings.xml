@@ -59,6 +59,76 @@
     <string name="settings_direct_present">Direct present</string>
     <string name="settings_direct_present_subtitle">Lower input latency, especially at 60 Hz. Turn off if you see graphical glitches.</string>
 
+    <!-- Performance & visuals settings -->
+    <string name="settings_section_perf">Performance &amp; Visuals</string>
+    <string name="settings_perf_boost">90 FPS Booster (ADPF + GPU/GC tuning)</string>
+    <string name="settings_perf_boost_subtitle">Locks panel refresh rate, enables Android Performance Hints, trims Boehm GC slices, and disables unused 3D GPU features.</string>
+    <string name="settings_target_fps">Frame rate cap</string>
+    <string name="settings_target_fps_subtitle">Auto uses your screen\'s maximum refresh rate (90 Hz on Tab A9+).</string>
+    <string-array name="settings_target_fps_modes">
+        <item>Auto (Panel Max)</item>
+        <item>120 FPS</item>
+        <item>90 FPS</item>
+        <item>60 FPS</item>
+        <item>30 FPS</item>
+    </string-array>
+    <string name="settings_resolution">Render resolution</string>
+    <string name="settings_resolution_subtitle">Native renders at your full panel resolution (1920×1200 on Tab A9+).</string>
+    <string-array name="settings_resolution_modes">
+        <item>Native (Full Res)</item>
+        <item>1080p</item>
+        <item>900p</item>
+        <item>720p</item>
+        <item>540p</item>
+    </string-array>
+    <string name="settings_visual_mode">Visual preset</string>
+    <string name="settings_visual_mode_subtitle">Fun color &amp; clarity themes! Boss Clarity disables heavy blur/grain &amp; lowers camera shake for locked 90 FPS.</string>
+    <string-array name="settings_visual_modes">
+        <item>Classic Pharloom</item>
+        <item>Vibrant Citadel</item>
+        <item>Boss Clarity (Max FPS)</item>
+        <item>Silk &amp; Ink (Noir)</item>
+        <item>Golden Dream</item>
+    </string-array>
+    <string name="settings_blur_quality">Depth blur planes</string>
+    <string name="settings_blur_quality_subtitle">Silksong\'s foreground/background Gaussian blur passes. Reduced or Off saves significant Adreno GPU fillrate.</string>
+    <string-array name="settings_blur_modes">
+        <item>Full</item>
+        <item>Reduced (Faster)</item>
+        <item>Off (Max GPU Headroom)</item>
+    </string-array>
+    <string name="settings_bloom_quality">Bloom &amp; glow</string>
+    <string name="settings_bloom_quality_subtitle">Fast uses low-res single-pass bloom to keep glow while cutting GPU cost.</string>
+    <string-array name="settings_bloom_modes">
+        <item>Full</item>
+        <item>Fast (Low-Res)</item>
+        <item>Off</item>
+    </string-array>
+    <string name="settings_film_grain">Film grain &amp; post-FX</string>
+    <string name="settings_film_grain_subtitle">Remove fullscreen noise grain (Clean) or also chromatic aberration &amp; dithering (Ultra Clean).</string>
+    <string-array name="settings_film_grain_modes">
+        <item>Default</item>
+        <item>Clean (No Grain)</item>
+        <item>Ultra Clean (No Grain / CA)</item>
+    </string-array>
+    <string name="settings_particle_density">Particle density</string>
+    <string name="settings_particle_density_subtitle">Caps simultaneous scene particles during busy boss fights.</string>
+    <string-array name="settings_particle_modes">
+        <item>100% (Full)</item>
+        <item>75%</item>
+        <item>50%</item>
+        <item>25% (Minimal)</item>
+    </string-array>
+    <string name="settings_crisp_textures">Crisp 2D artwork (negative mip bias)</string>
+    <string name="settings_crisp_textures_subtitle">Sharpens hand-drawn sprites and backgrounds on high-DPI screens.</string>
+    <string name="settings_porting_profile">On-device porting speed</string>
+    <string name="settings_porting_profile_subtitle">Fastest prunes unused DLLs, enables Unity Full Generic Sharing, and compiles cold libraries fast (~75-80% faster porting). Applies on next re-port.</string>
+    <string-array name="settings_porting_profiles">
+        <item>Fastest (~80% Faster)</item>
+        <item>Balanced</item>
+        <item>Max Runtime Optimization</item>
+    </string-array>
+
     <!-- Login screen. -->
     <string name="login_title">Sign in to Steam</string>
     <string name="login_subtitle">Scan with the Steam mobile app · Settings → Mobile Authenticator → QR Code</string>

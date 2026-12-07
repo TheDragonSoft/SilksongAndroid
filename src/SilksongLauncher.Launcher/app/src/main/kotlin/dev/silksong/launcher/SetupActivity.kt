@@ -1091,18 +1091,19 @@ class SetupActivity : Activity() {
                     PackageCompiler.compileShims(unity, depot, this@SetupActivity, out, assets)
                         .collect { setBusy(true, it.step, it.fraction, it.detail) }
                 }
+                val portingProfile = SettingsStore(this@SetupActivity).portingProfile
                 val mods = Mods.dir(this@SetupActivity)
                 withContext(Dispatchers.IO) { Mods.ensure(mods) }
                 if (!Il2cppConverter.isPresent(out) || Il2cppConverter.isStale(out, mods, assets)) {
                     benchStage("il2cpp_convert") {
-                        Il2cppConverter.convert(unity, depot, this@SetupActivity, out, mods, assets)
+                        Il2cppConverter.convert(unity, depot, this@SetupActivity, out, mods, assets, portingProfile)
                             .collect { setBusy(true, it.step, it.fraction, it.detail) }
                     }
                 } else {
                     benchSkip("il2cpp_convert")
                 }
                 benchStage("native_build") {
-                    NativeBuild.build(unity, tools, out, assets, install = engineDir)
+                    NativeBuild.build(unity, tools, out, assets, install = engineDir, profile = portingProfile)
                         .collect { setBusy(true, it.step, it.fraction, it.detail) }
                 }
                 // Both of these are skipped when the image already matches

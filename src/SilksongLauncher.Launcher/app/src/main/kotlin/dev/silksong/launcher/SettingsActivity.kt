@@ -123,6 +123,57 @@ class SettingsActivity : Activity() {
             LauncherLog.log("Settings: direct present → $checked (takes effect on next game launch)")
         }
 
+        // Performance, Visuals & Porting controls
+        val swPerfBoost: Switch = findViewById(R.id.sw_perf_boost)
+        swPerfBoost.isChecked = settings.perfBoost
+        swPerfBoost.setOnCheckedChangeListener { _, checked ->
+            settings.perfBoost = checked
+            LauncherLog.log("Settings: 90 FPS booster → $checked (next launch)")
+        }
+
+        val swCrispTextures: Switch = findViewById(R.id.sw_crisp_textures)
+        swCrispTextures.isChecked = settings.crispTextures
+        swCrispTextures.setOnCheckedChangeListener { _, checked ->
+            settings.crispTextures = checked
+            LauncherLog.log("Settings: crisp 2D artwork → $checked (next launch)")
+        }
+
+        fun <T : Enum<T>> bindSpinner(id: Int, arrayRes: Int, current: T, values: Array<T>, label: String, onPick: (T) -> Unit) {
+            val sp: Spinner = findViewById(id)
+            sp.adapter = ArrayAdapter.createFromResource(
+                this, arrayRes, R.layout.settings_spinner_item,
+            ).apply { setDropDownViewResource(R.layout.settings_spinner_dropdown_item) }
+            sp.setSelection(current.ordinal, false)
+            sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                var selected = current
+                override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
+                    val picked = values[position]
+                    if (picked == selected) return
+                    selected = picked
+                    onPick(picked)
+                    LauncherLog.log("Settings: $label → ${picked.name.lowercase()}")
+                }
+                override fun onNothingSelected(parent: AdapterView<*>) {}
+            }
+        }
+
+        bindSpinner(R.id.sp_visual_mode, R.array.settings_visual_modes, settings.visualMode,
+            SettingsStore.VisualMode.values(), "visual mode") { settings.visualMode = it }
+        bindSpinner(R.id.sp_target_fps, R.array.settings_target_fps_modes, settings.targetFps,
+            SettingsStore.TargetFpsOption.values(), "target FPS") { settings.targetFps = it }
+        bindSpinner(R.id.sp_resolution, R.array.settings_resolution_modes, settings.renderResolution,
+            SettingsStore.ResolutionOption.values(), "render resolution") { settings.renderResolution = it }
+        bindSpinner(R.id.sp_blur_quality, R.array.settings_blur_modes, settings.blurQuality,
+            SettingsStore.BlurQuality.values(), "blur quality") { settings.blurQuality = it }
+        bindSpinner(R.id.sp_bloom_quality, R.array.settings_bloom_modes, settings.bloomQuality,
+            SettingsStore.BloomQuality.values(), "bloom quality") { settings.bloomQuality = it }
+        bindSpinner(R.id.sp_film_grain, R.array.settings_film_grain_modes, settings.filmGrain,
+            SettingsStore.FilmGrainMode.values(), "film grain") { settings.filmGrain = it }
+        bindSpinner(R.id.sp_particle_density, R.array.settings_particle_modes, settings.particleDensity,
+            SettingsStore.ParticleDensity.values(), "particle density") { settings.particleDensity = it }
+        bindSpinner(R.id.sp_porting_profile, R.array.settings_porting_profiles, settings.portingProfile,
+            SettingsStore.PortingProfile.values(), "porting profile") { settings.portingProfile = it }
+
         btnBack.setOnClickListener { finish() }
 
         btnClearBuild = findViewById(R.id.btn_clear_build)
