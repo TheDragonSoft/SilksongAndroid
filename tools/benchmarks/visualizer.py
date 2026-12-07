@@ -248,8 +248,8 @@ const rO2 = flagRuns.find(r => r.label === 'flag-O2-baseline');
 const rOs = flagRuns.find(r => r.label === 'flag-Os');
 const rO1 = flagRuns.find(r => r.label === 'flag-O1');
 
-const regularSumMs = (r) => r ? r.tus.filter(t => t.name !== 'Il2CppInvokerTable.cpp').reduce((s,t) => s + t.elapsed_ms, 0) : null;
-const invokerMs = (r) => r ? (r.tus.find(t => t.name === 'Il2CppInvokerTable.cpp')?.elapsed_ms ?? null) : null;
+const regularSumMs = (r) => r ? r.tus.filter(t => t.tu_name !== 'Il2CppInvokerTable.cpp').reduce((s,t) => s + t.elapsed_ms, 0) : null;
+const invokerMs = (r) => r ? (r.tus.find(t => t.tu_name === 'Il2CppInvokerTable.cpp')?.elapsed_ms ?? null) : null;
 
 const o2Reg = regularSumMs(rO2);
 const osReg = regularSumMs(rOs);
@@ -384,7 +384,7 @@ renderHBarChart('runtimeChart', rtItems, {{ leftPad: 175, rightPad: 165 }});
 const tuItems = [];
 if (rO2 && rOs) {{
   const topNames = ['GenericMethods__12.cpp', 'System.Xml__19.cpp', 'System.Data__17.cpp', 'Generics__228.cpp', 'Assembly-CSharp__24.cpp'];
-  const mapOf = (r) => Object.fromEntries((r?.tus || []).map(t => [t.name, t]));
+  const mapOf = (r) => Object.fromEntries((r?.tus || []).map(t => [t.tu_name, t]));
   const m2 = mapOf(rO2), ms = mapOf(rOs), m1 = mapOf(rO1);
   for (const name of topNames) {{
     if (!m2[name]) continue;
