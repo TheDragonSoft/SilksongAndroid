@@ -335,7 +335,7 @@ document.getElementById('kpiGrid').innerHTML = kpis.map(k => `
 const RUNTIME_SCENES = {{
   citadel: {{
     label: 'Live Gameplay: Hang_01 (Citadel)',
-    desc: 'Real live gameplay in The Citadel (Hang_01, 155–162 draw calls) on Galaxy Tab A9+ (Adreno 619 @ 840 MHz). Combines 1/4-res DarknessCamera (480×300), 240p LightBlurredBackground (384×240), Mobile shaders, and Team Cherry\'s CameraRenderScaled so HUD/masks/text stay 100% native 1920×1200.',
+    desc: 'Real live gameplay in The Citadel (Hang_01, 155–162 draw calls) on Galaxy Tab A9+ (Adreno 619 @ 840 MHz). Combines 1/4-res DarknessCamera (480×300), 240p LightBlurredBackground (384×240), Mobile shaders, and native CameraRenderScaled so HUD/masks/text stay 100% native 1920×1200.',
     isGameplay: true,
     rows: [
       {{ name: 'Before (1200p Baseline)',          fps: 32.8, peak: 33.2, ms: 30.7, p50: 33.41, gpu: 'World 1920×1200 · HUD 1200p' }},
