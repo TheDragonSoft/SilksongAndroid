@@ -89,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--duration", type=int, default=45)
     p_run.add_argument("--launch-runs", type=int, default=1)
     p_run.add_argument("--no-skip-intro", action="store_true")
+    p_run.add_argument("--setting", action="append", default=[], help="Override game-settings.txt key=val (repeatable)")
     p_run.add_argument("--out", type=Path, default=None)
 
     # ── apk ─────────────────────────────────────────────────────────────────
@@ -268,12 +269,18 @@ def main(argv: list[str] | None = None) -> int:
                             )
                             break
     elif args.cmd == "runtime":
+        extra_kv: dict[str, str] = {}
+        for item in args.setting:
+            if "=" in item:
+                k, v = item.split("=", 1)
+                extra_kv[k.strip()] = v.strip()
         saved = run_runtime_benchmark(
             serial=args.serial,
             label=args.label,
             duration_s=args.duration,
             launch_runs=args.launch_runs,
             skip_intro=not args.no_skip_intro,
+            extra_settings=extra_kv or None,
             out_path=args.out,
         )
         ingest_json(saved)

@@ -67,9 +67,14 @@ CLANG="$USR/bin/clang"
 #
 # sed rather than awk: awk is not on every Android build, sed is.
 JOBS=$(nproc)
+PORTING_PROFILE="${PORTING_PROFILE:-fastest}"
+# Fastest profile uses EnableFullSharing + -O0 on cold/table TUs, which needs
+# far less RAM per clang worker (~200-260 MB) than -O2 on 36 MB TUs (~400 MB).
+_per_job_kb=409600
+[ "$PORTING_PROFILE" = "fastest" ] && _per_job_kb=262144
 _avail=$(sed -n 's/^MemAvailable: *\([0-9]*\) kB$/\1/p' /proc/meminfo 2>/dev/null)
 if [ -n "$_avail" ]; then
-    _fit=$(( (_avail - 524288) / 409600 ))
+    _fit=$(( (_avail - 524288) / _per_job_kb ))
     [ "$_fit" -lt 1 ] && _fit=1
     [ "$_fit" -lt "$JOBS" ] && JOBS=$_fit
 fi
@@ -195,7 +200,8 @@ CXXFLAGS_BASE="-march=armv8-a -fPIC -fexceptions -fno-rtti -funwind-tables \
      -ffunction-sections -fdata-sections -fstack-protector -no-canonical-prefixes \
      -Wno-invalid-offsetof -Wno-missing-declarations -Wno-unused-value \
      -Wno-unknown-warning-option -Wno-pragma-once-outside-header \
-     -Wno-tautological-compare -Wno-null-conversion -Wno-undef-prefix"
+     -Wno-tautological-compare -Wno-null-conversion -Wno-undef-prefix \
+     -Wno-unused-command-line-argument"
 CXXFLAGS="$OPT $CXXFLAGS_BASE"
 CXXFLAGS_COLD="$COLD_OPT $CXXFLAGS_BASE"
 CXXFLAGS_TABLE="$TABLE_OPT $CXXFLAGS_BASE"
@@ -247,7 +253,9 @@ fi
 # 247 distinct basenames (os/Posix/Thread.cpp vs os/Win32/Thread.cpp), so
 # basename-derived names silently overwrite each other and the link then fails
 # hundreds of objects later.
-obj_name() { printf 'obj/%s%s.o' "$1" "$(echo "${2#$3/}" | tr -c 'A-Za-z0-9._-' '_')"; }
+# Object path helper: printf '%s' (no trailing newline!) so shell and awk
+# produce byte-identical object filenames.
+obj_name() { printf 'obj/%s%s.o' "$1" "$(printf '%s' "${2#$3/}" | tr -c 'A-Za-z0-9._-' '_')"; }
 
 : > obj/.seen
 : > obj/.objs
@@ -262,7 +270,7 @@ cat > obj/.cc <<'WORKER'
 #!/system/bin/sh
 f="$1"
 rel="${f#$CC_TREE/}"
-out=$(printf 'obj/%s%s.o' "$CC_PREFIX" "$(echo "$rel" | tr -c 'A-Za-z0-9._-' '_')")
+out=$(printf 'obj/%s%s.o' "$CC_PREFIX" "$(printf '%s' "$rel" | tr -c 'A-Za-z0-9._-' '_')")
 flags="$CXXFLAGS"
 pch="$CC_PCH"
 if [ "$CC_PREFIX" = "r" ]; then

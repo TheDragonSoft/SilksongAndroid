@@ -42,7 +42,14 @@ from common import (
 GAME_ACTIVITY = f"{PKG_NAME}/dev.silksong.shell.GameActivity"
 
 
-def _set_game_settings(serial: str, *, perf_log: bool, skip_intro: bool | None, draw_overlay: bool = False) -> None:
+def _set_game_settings(
+    serial: str,
+    *,
+    perf_log: bool,
+    skip_intro: bool | None,
+    draw_overlay: bool = False,
+    extra_settings: dict[str, str] | None = None,
+) -> None:
     path = f"{EXT_FILES_DIR}/game-settings.txt"
     existing = adb_shell(serial, f'cat "{path}" 2>/dev/null')
     kv: dict[str, str] = {}
@@ -54,6 +61,12 @@ def _set_game_settings(serial: str, *, perf_log: bool, skip_intro: bool | None, 
     kv["perf_log"] = "true" if perf_log else "false"
     if skip_intro is not None:
         kv["skip_intro"] = "true" if skip_intro else "false"
+    if extra_settings:
+        for k, v in extra_settings.items():
+            if v == "":
+                kv.pop(k, None)
+            else:
+                kv[k] = v
 
     content = "\\n".join(f"{k}={v}" for k, v in sorted(kv.items())) + "\\n"
     adb_shell(serial, f'mkdir -p "{EXT_FILES_DIR}" && printf "{content}" > "{path}"')
@@ -311,6 +324,7 @@ def run_runtime_benchmark(
     duration_s: int = 45,
     launch_runs: int = 1,
     skip_intro: bool = True,
+    extra_settings: dict[str, str] | None = None,
     out_path: Path | None = None,
 ) -> Path:
     dev_serial = detect_adb_serial(serial)
@@ -330,7 +344,13 @@ def run_runtime_benchmark(
             "launching GameActivity requires the on-device port to be completed first."
         )
 
-    _set_game_settings(dev_serial, perf_log=True, skip_intro=skip_intro, draw_overlay=False)
+    _set_game_settings(
+        dev_serial,
+        perf_log=True,
+        skip_intro=skip_intro,
+        draw_overlay=False,
+        extra_settings=extra_settings,
+    )
 
     launch_samples: list[dict[str, Any]] = []
     mem_samples: list[dict[str, float]] = []
@@ -419,6 +439,7 @@ def run_runtime_benchmark(
             "skip_intro": skip_intro,
             "perf_log": True,
             "perf_overlay_draw": False,
+            "extra_settings": extra_settings or {},
         },
         "launch_summary": {
             "displayed_ms": summarize_samples(disp_vals),
