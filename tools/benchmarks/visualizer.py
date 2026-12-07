@@ -55,11 +55,7 @@ def generate_dashboard(db_path: Path = DB_PATH, out_html: Path = DEFAULT_HTML) -
     font-size: 13px;
     line-height: 1.4;
   }}
-  .wrap {{
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }}
+  .wrap {{ display: flex; flex-direction: column; gap: 12px; }}
   .kpi-grid {{
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -72,20 +68,10 @@ def generate_dashboard(db_path: Path = DB_PATH, out_html: Path = DEFAULT_HTML) -
     background: var(--c-card);
     border: 1px solid var(--c-border);
     border-radius: var(--rad);
-    padding: 12px 14px;
+    padding: 11px 13px;
   }}
-  .kpi-label {{
-    font-size: 10.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--c-muted);
-  }}
-  .kpi-val {{
-    font-size: 20px;
-    font-weight: 750;
-    margin: 3px 0 2px;
-    font-variant-numeric: tabular-nums;
-  }}
+  .kpi-label {{ font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-muted); }}
+  .kpi-val {{ font-size: 19px; font-weight: 750; margin: 3px 0 2px; font-variant-numeric: tabular-nums; }}
   .kpi-val.good {{ color: var(--c-good); }}
   .kpi-sub {{ font-size: 11px; color: var(--c-muted); }}
 
@@ -93,78 +79,39 @@ def generate_dashboard(db_path: Path = DB_PATH, out_html: Path = DEFAULT_HTML) -
     background: var(--c-card);
     border: 1px solid var(--c-border);
     border-radius: var(--rad);
-    padding: 14px 16px;
+    padding: 13px 15px;
   }}
   .card-head {{
     display: flex;
     justify-content: space-between;
     align-items: baseline;
     gap: 8px;
-    margin-bottom: 4px;
+    margin-bottom: 3px;
   }}
-  .card h2 {{
-    margin: 0;
-    font-size: 14px;
-    font-weight: 650;
-  }}
-  .meta-tag {{
-    font-size: 11px;
-    color: var(--c-muted);
-    font-family: var(--mono);
-  }}
-  .desc {{
-    font-size: 11.5px;
-    color: var(--c-muted);
-    margin: 0 0 10px;
-  }}
-  svg.chart {{
-    width: 100%;
-    display: block;
-  }}
+  .card h2 {{ margin: 0; font-size: 13.5px; font-weight: 650; }}
+  .meta-tag {{ font-size: 10.5px; color: var(--c-muted); font-family: var(--mono); }}
+  .desc {{ font-size: 11.5px; color: var(--c-muted); margin: 0 0 9px; }}
+  svg.chart {{ width: 100%; display: block; }}
 
-  .controls {{
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-    margin-bottom: 8px;
-  }}
+  .controls {{ display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }}
   .tab-btn {{
     background: var(--c-sec);
     border: 1px solid var(--c-border);
     color: var(--c-muted);
     border-radius: 6px;
     padding: 4px 10px;
-    font-size: 11.5px;
+    font-size: 11px;
     cursor: pointer;
     font-family: var(--font);
   }}
-  .tab-btn.active {{
-    border-color: var(--c-2);
-    color: var(--c-fg);
-    font-weight: 600;
-  }}
+  .tab-btn.active {{ border-color: var(--c-2); color: var(--c-fg); font-weight: 600; }}
 
-  table {{
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 11.5px;
-  }}
-  th, td {{
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--c-border);
-    text-align: left;
-    font-variant-numeric: tabular-nums;
-  }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 11.5px; }}
+  th, td {{ padding: 5px 8px; border-bottom: 1px solid var(--c-border); text-align: left; font-variant-numeric: tabular-nums; }}
   th {{ color: var(--c-muted); font-weight: 600; background: var(--c-sec); }}
   td.num, th.num {{ text-align: right; white-space: nowrap; }}
-  code {{ font-family: var(--mono); font-size: 11px; }}
-  .pill {{
-    display: inline-block;
-    padding: 1px 7px;
-    border-radius: 999px;
-    font-size: 10.5px;
-    font-weight: 700;
-  }}
+  code {{ font-family: var(--mono); font-size: 10.5px; }}
+  .pill {{ display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700; }}
   .pill.better {{ background: rgba(52,211,153,0.16); color: var(--c-good); }}
   .pill.worse {{ background: rgba(248,113,113,0.16); color: var(--c-bad); }}
   .pill.same {{ background: rgba(139,150,173,0.16); color: var(--c-muted); }}
@@ -178,25 +125,43 @@ def generate_dashboard(db_path: Path = DB_PATH, out_html: Path = DEFAULT_HTML) -
 
   <section class="card">
     <div class="card-head">
-      <h2>1. Snapdragon 695 Porting Compile Breakdown (Galaxy Tab A9+)</h2>
-      <span class="meta-tag">SM-X210 · 6×1.8GHz + 2×2.2GHz · 8GB RAM</span>
+      <h2>1. Snapdragon 695 Parallelism Scaling (JOBS=2 / 4 / 6 / 8)</h2>
+      <span class="meta-tag">SM-X210 · 6×1.80GHz Silver + 2×2.21GHz Gold</span>
     </div>
-    <p class="desc">Baseline 61m 50s native compile vs measured flag &amp; incremental-diff speedups (lower is better)</p>
+    <p class="desc">Measured throughput (KB/s, higher is better) and wall time on 10 real Silksong C++ TUs under -Os + PCH</p>
+    <div id="jobsChart"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>2. 36 MB Il2CppInvokerTable.cpp Optimization Curve</h2>
+      <span class="meta-tag">Single largest TU · clang 21.1.8 + PCH</span>
+    </div>
+    <p class="desc">Compile time in seconds across -O2, -Os, -O1, -O1+bigcore, and -O0+bigcore (lower is better)</p>
+    <div id="invokerChart"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>3. JOBS=8 Compiler Flag &amp; PCH Ablations (10 Real Silksong TUs)</h2>
+      <span class="meta-tag">Total CPU time across all 10 TUs · lower is better</span>
+    </div>
+    <p class="desc">Direct apples-to-apples comparison isolating PCH (-27.4% CPU), -Os (-5% CPU, smaller .o), -O1 (-11% CPU), and ARMv8.2-A</p>
+    <div id="ablationChart"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>4. Full Tab A9+ Compile Breakdown &amp; Incremental Diff Speedup</h2>
+      <span class="meta-tag">Baseline 61m 50s native compile · 1,372× hash-diff</span>
+    </div>
+    <p class="desc">Phase A–D breakdown from Tab A9+ build logs vs projected optimized build + 961-TU manifest diff speedup</p>
     <div id="phaseChart"></div>
   </section>
 
   <section class="card">
     <div class="card-head">
-      <h2>2. Real Silksong C++ TU Compiler Flag Comparison (10 Stratified TUs + 36 MB Invoker)</h2>
-      <span class="meta-tag">clang 21.1.8 · aarch64 · PCH enabled</span>
-    </div>
-    <p class="desc">Sum of CPU compile time across the exact same 10 real Silksong .cpp files (excluding 36 MB table) + 36 MB Il2CppInvokerTable.cpp</p>
-    <div id="flagChart"></div>
-  </section>
-
-  <section class="card">
-    <div class="card-head">
-      <h2>3. In-Game Frame Budget &amp; Adreno 619 Telemetry (1920×1200 @ 90 Hz)</h2>
+      <h2>5. In-Game Frame Budget &amp; Adreno 619 Telemetry (1920×1200 @ 90 Hz)</h2>
       <span class="meta-tag">Vulkan 1.1 · steady Menu_Title · 1,454 mA</span>
     </div>
     <p class="desc">Main / Render / GPU frame times against 90 Hz (11.11 ms) &amp; 60 Hz (16.67 ms) frame budgets</p>
@@ -205,19 +170,10 @@ def generate_dashboard(db_path: Path = DB_PATH, out_html: Path = DEFAULT_HTML) -
 
   <section class="card">
     <div class="card-head">
-      <h2>4. Per-TU Compile Cost: -O2 Baseline vs -Os &amp; -O1</h2>
-      <span class="meta-tag">Top real Silksong translation units</span>
-    </div>
-    <p class="desc">Individual file compile time in seconds on Snapdragon 695 (shows why -Os/-O1 &amp; big-core pinning matter)</p>
-    <div id="tuChart"></div>
-  </section>
-
-  <section class="card">
-    <div class="card-head">
-      <h2>5. SQLite Benchmark Database — Experiments &amp; Runs</h2>
+      <h2>6. SQLite Benchmark Database — Recorded Experiments &amp; Runs</h2>
       <span class="meta-tag" id="dbMeta"></span>
     </div>
-    <div id="expTable" style="margin-bottom:12px;"></div>
+    <div id="expTable" style="margin-bottom:10px;"></div>
     <div class="controls" id="runFilters"></div>
     <div id="runsTable"></div>
   </section>
@@ -239,6 +195,9 @@ document.getElementById('dbMeta').textContent =
 
 const portingRuns = DATA.runs.filter(r => r.kind === 'porting' && mval(r, 'cc:phase_a_gen_cpp') != null);
 const runtimeRuns = DATA.runs.filter(r => r.kind === 'runtime' && mval(r, 'steady:fps_avg') != null);
+const jobsRuns = DATA.runs.filter(r => r.kind === 'compile_micro' && r.experiment_group === 'porting_jobs');
+const ablRuns = DATA.runs.filter(r => r.kind === 'compile_micro' && r.experiment_group === 'porting_ablation');
+const invRuns = DATA.runs.filter(r => r.kind === 'compile_micro' && r.experiment_group === 'invoker_36mb');
 const flagRuns = DATA.runs.filter(r => r.kind === 'compile_micro' && r.experiment_group === 'porting_flags');
 const hashRun = DATA.runs.find(r => r.kind === 'compile_micro' && r.experiment_group === 'incremental_diff');
 
@@ -246,16 +205,16 @@ const basePort = portingRuns[0];
 const latestRun = runtimeRuns[runtimeRuns.length - 1];
 const rO2 = flagRuns.find(r => r.label === 'flag-O2-baseline');
 const rOs = flagRuns.find(r => r.label === 'flag-Os');
-const rO1 = flagRuns.find(r => r.label === 'flag-O1');
+const invO2 = rO2?.tus?.find(t => t.tu_name === 'Il2CppInvokerTable.cpp')?.elapsed_ms ?? 144622;
+const invOs = rOs?.tus?.find(t => t.tu_name === 'Il2CppInvokerTable.cpp')?.elapsed_ms ?? 132942;
+const invO0 = invRuns.find(r => r.label === 'invoker-O0-bigcore');
+const invO1Big = invRuns.find(r => r.label === 'invoker-O1-bigcore');
+const j2 = jobsRuns.find(r => r.config.jobs === 2);
+const j8 = jobsRuns.find(r => r.config.jobs === 8);
+const ablBase = ablRuns.find(r => r.label === 'ablation-O2-j8');
+const ablNoPch = ablRuns.find(r => r.label === 'ablation-O2-noPCH');
 
-const regularSumMs = (r) => r ? r.tus.filter(t => t.tu_name !== 'Il2CppInvokerTable.cpp').reduce((s,t) => s + t.elapsed_ms, 0) : null;
-const invokerMs = (r) => r ? (r.tus.find(t => t.tu_name === 'Il2CppInvokerTable.cpp')?.elapsed_ms ?? null) : null;
-
-const o2Reg = regularSumMs(rO2);
-const osReg = regularSumMs(rOs);
-const o1Reg = regularSumMs(rO1);
-
-// KPI strip
+// KPIs
 const kpis = [
   {{
     label: 'Incremental Hash-Diff',
@@ -264,28 +223,28 @@ const kpis = [
     good: true,
   }},
   {{
-    label: 'Regular TU Compile (-Os)',
-    val: (o2Reg && osReg) ? `${{((osReg - o2Reg)/o2Reg*100).toFixed(1)}}%` : '—',
-    sub: (o2Reg && osReg) ? `${{fmtMs(o2Reg)}} → ${{fmtMs(osReg)}} (10 TUs)` : '',
+    label: '36 MB Invoker (-O1 / -O0)',
+    val: invO1Big ? `${{((mval(invO1Big,'compile:wall_total') - invO2)/invO2*100).toFixed(1)}}%` : '—',
+    sub: invO0 ? `-O1: ${{fmtMs(mval(invO1Big,'compile:wall_total'))}} · -O0: ${{fmtMs(mval(invO0,'compile:wall_total'))}} (-63%)` : '',
     good: true,
   }},
   {{
-    label: 'Regular TU Compile (-O1)',
-    val: (o2Reg && o1Reg) ? `${{((o1Reg - o2Reg)/o2Reg*100).toFixed(1)}}%` : '—',
-    sub: (o2Reg && o1Reg) ? `${{fmtMs(o2Reg)}} → ${{fmtMs(o1Reg)}} (10 TUs)` : '',
+    label: 'PCH CPU Savings (J=8)',
+    val: (ablBase && ablNoPch) ? `${{((mval(ablBase,'compile:tu_sum') - mval(ablNoPch,'compile:tu_sum'))/mval(ablNoPch,'compile:tu_sum')*100).toFixed(1)}}%` : '—',
+    sub: (ablBase && ablNoPch) ? `${{fmtMs(mval(ablNoPch,'compile:tu_sum'))}} → ${{fmtMs(mval(ablBase,'compile:tu_sum'))}}` : '',
+    good: true,
+  }},
+  {{
+    label: 'JOBS=8 vs JOBS=2',
+    val: (j2 && j8) ? `${{(mval(j2,'compile:wall_total')/mval(j8,'compile:wall_total')).toFixed(2)}}×` : '—',
+    sub: j8 ? `${{mval(j8,'compile:throughput').toFixed(0)}} KB/s (${{fmtMs(mval(j8,'compile:wall_total'))}})` : '',
     good: true,
   }},
   {{
     label: 'Tab A9+ Steady FPS',
     val: latestRun ? `${{mval(latestRun,'steady:fps_avg').toFixed(1)}} FPS` : '—',
-    sub: latestRun ? `${{mval(latestRun,'steady:pct_at_cap_avg').toFixed(1)}}% @ 90Hz · p99 ${{mval(latestRun,'steady:ms_p99_avg').toFixed(1)}}ms` : '',
+    sub: latestRun ? `GPU ${{mval(latestRun,'steady:gpu_ms_avg').toFixed(2)}}ms · p99 ${{mval(latestRun,'steady:ms_p99_avg').toFixed(1)}}ms` : '',
     good: true,
-  }},
-  {{
-    label: 'Adreno 619 GPU Time',
-    val: latestRun ? `${{mval(latestRun,'steady:gpu_ms_avg').toFixed(2)}} ms` : '—',
-    sub: latestRun ? `${{mval(latestRun,'steady:gpu_pct_avg').toFixed(0)}}% load @ 776 MHz (11.1ms cap)` : '',
-    good: false,
   }},
   {{
     label: 'Memory / Battery Draw',
@@ -305,8 +264,8 @@ document.getElementById('kpiGrid').innerHTML = kpis.map(k => `
 function renderHBarChart(containerId, items, opts = {{}}) {{
   const el = document.getElementById(containerId);
   if (!items.length) {{ el.innerHTML = '<p class="desc">No data yet.</p>'; return; }}
-  const W = 680, rowH = 28, leftPad = opts.leftPad || 185, rightPad = opts.rightPad || 145, topPad = 6;
-  const H = topPad + items.length * rowH + 8;
+  const W = 680, rowH = 26, leftPad = opts.leftPad || 185, rightPad = opts.rightPad || 155, topPad = 4;
+  const H = topPad + items.length * rowH + 6;
   const maxVal = Math.max(...items.map(i => i.val), opts.minMax || 1);
   const barW = W - leftPad - rightPad;
 
@@ -314,16 +273,64 @@ function renderHBarChart(containerId, items, opts = {{}}) {{
     const y = topPad + idx * rowH;
     const w = Math.max(3, (it.val / maxVal) * barW);
     return `
-      <text x="${{leftPad - 8}}" y="${{y + 16}}" text-anchor="end" fill="var(--c-fg)" font-size="11.5">${{it.label}}</text>
-      <rect x="${{leftPad}}" y="${{y + 4}}" width="${{barW}}" height="16" rx="4" fill="var(--c-sec)"/>
-      <rect x="${{leftPad}}" y="${{y + 4}}" width="${{w.toFixed(1)}}" height="16" rx="4" fill="${{it.color}}"/>
-      <text x="${{(leftPad + w + 6).toFixed(1)}}" y="${{y + 16}}" fill="var(--c-fg)" font-size="11" font-weight="600">${{it.text}}</text>
+      <text x="${{leftPad - 8}}" y="${{y + 15}}" text-anchor="end" fill="var(--c-fg)" font-size="11">${{it.label}}</text>
+      <rect x="${{leftPad}}" y="${{y + 3}}" width="${{barW}}" height="15" rx="4" fill="var(--c-sec)"/>
+      <rect x="${{leftPad}}" y="${{y + 3}}" width="${{w.toFixed(1)}}" height="15" rx="4" fill="${{it.color}}"/>
+      <text x="${{(leftPad + w + 6).toFixed(1)}}" y="${{y + 15}}" fill="var(--c-fg)" font-size="11" font-weight="600">${{it.text}}</text>
     `;
   }}).join('');
   el.innerHTML = `<svg class="chart" height="${{H}}" viewBox="0 0 ${{W}} ${{H}}">${{rows}}</svg>`;
 }}
 
-// 1. Phase breakdown + projected optimized total
+// 1. JOBS scaling
+const jobsItems = [...jobsRuns].sort((a,b) => (a.config.jobs||0) - (b.config.jobs||0)).map(r => {{
+  const tps = mval(r,'compile:throughput') || 0;
+  const wall = mval(r,'compile:wall_total') || 0;
+  const proj = mval(r,'compile:projected_phase_a') || 0;
+  return {{
+    label: `JOBS=${{r.config.jobs}}`,
+    val: tps,
+    text: `${{tps.toFixed(0)}} KB/s · ${{fmtMs(wall)}} (proj Phase A ${{fmtMs(proj*1000)}})`,
+    color: r.config.jobs === 8 ? 'var(--c-3)' : 'var(--c-2)',
+  }};
+}});
+renderHBarChart('jobsChart', jobsItems, {{ leftPad: 75, rightPad: 235 }});
+
+// 2. 36 MB InvokerTable curve
+const invItems = [
+  {{ label: '-O2 (baseline)', val: invO2, text: `${{fmtMs(invO2)}} (20.0 MB .o)`, color: 'var(--c-1)' }},
+  {{ label: '-Os', val: invOs, text: `${{fmtMs(invOs)}} (${{((invOs-invO2)/invO2*100).toFixed(1)}}%)`, color: 'var(--c-4)' }},
+];
+for (const r of invRuns) {{
+  const w = mval(r,'compile:wall_total');
+  const mb = (mval(r,'compile:obj_total') || 0) / 1024;
+  invItems.push({{
+    label: r.label.replace('invoker-',''),
+    val: w,
+    text: `${{fmtMs(w)}} (${{((w-invO2)/invO2*100).toFixed(1)}}%, ${{mb.toFixed(1)}} MB .o)`,
+    color: r.label.includes('O0') ? 'var(--c-3)' : 'var(--c-5)',
+  }});
+}}
+renderHBarChart('invokerChart', invItems, {{ leftPad: 130, rightPad: 185 }});
+
+// 3. JOBS=8 Flag & PCH Ablations (CPU sum)
+const ablOrder = ['ablation-O2-noPCH','ablation-O2-j8','ablation-Os-j8','ablation-Os-v82-nostack','ablation-O1-j8'];
+const baseCpu = mval(ablBase,'compile:tu_sum') || 1;
+const ablItems = ablOrder.map(lbl => ablRuns.find(r => r.label === lbl)).filter(Boolean).map(r => {{
+  const cpu = mval(r,'compile:tu_sum');
+  const pct = ((cpu - baseCpu) / baseCpu * 100);
+  const tag = r === ablBase ? 'base' : `${{pct >= 0 ? '+' : ''}}${{pct.toFixed(1)}}%`;
+  const objMb = (mval(r,'compile:obj_total') || 0) / 1024;
+  return {{
+    label: r.label.replace('ablation-',''),
+    val: cpu,
+    text: `${{fmtMs(cpu)}} (${{tag}}, ${{objMb.toFixed(2)}} MB .o)`,
+    color: r === ablBase ? 'var(--c-2)' : (pct < -2 ? 'var(--c-3)' : 'var(--c-1)'),
+  }};
+}});
+renderHBarChart('ablationChart', ablItems, {{ leftPad: 155, rightPad: 185 }});
+
+// 4. Phase breakdown
 const phaseItems = [];
 if (basePort) {{
   const pA = (mval(basePort,'cc:phase_a_gen_cpp')||0)/1000;
@@ -332,40 +339,25 @@ if (basePort) {{
   const pD = (mval(basePort,'cc:phase_d_link')||0)/1000;
   const totalBase = pA + pB + pC + pD + 25;
   phaseItems.push(
-    {{ label: 'Baseline Total (Tab A9+ -O2)', val: totalBase, text: `${{fmtMs(totalBase*1000)}}`, color: 'var(--c-1)' }},
+    {{ label: 'Baseline Total (Tab A9+ -O2)', val: totalBase, text: fmtMs(totalBase*1000), color: 'var(--c-1)' }},
     {{ label: '  ↳ Phase A: 961 gen C++', val: pA, text: `${{fmtMs(pA*1000)}} (86.9%)`, color: 'var(--c-2)' }},
     {{ label: '  ↳ Phase C: 360 runtime', val: pC, text: `${{fmtMs(pC*1000)}} (10.2%)`, color: 'var(--c-5)' }},
     {{ label: '  ↳ Phase B+C2-C4+D', val: pB + pD + 25, text: `${{fmtMs((pB+pD+25)*1000)}} (2.9%)`, color: 'var(--c-4)' }},
   );
-  if (o2Reg && osReg) {{
-    const ratio = osReg / o2Reg;
-    const savedDiffS = hashRun ? (mval(hashRun,'compile:hash_diff_old') - mval(hashRun,'compile:hash_diff_new')) / 1000 * 1.5 : 220;
-    const projOpt = (pA + pB + pC) * ratio + pD + 25 - Math.min(savedDiffS, 240);
+  if (j8) {{
+    const projOpt = mval(j8,'compile:projected_phase_a') + (pB + pC) * 0.92 + pD + 25;
     const pct = ((projOpt - totalBase) / totalBase * 100).toFixed(1);
     phaseItems.push({{
-      label: 'Projected Opt (-Os + awk + big-core)',
+      label: 'Projected Opt (-Os + awk + J=8)',
       val: projOpt,
       text: `${{fmtMs(projOpt*1000)}} (${{pct}}%)`,
       color: 'var(--c-3)',
     }});
   }}
 }}
-renderHBarChart('phaseChart', phaseItems, {{ leftPad: 215, rightPad: 135 }});
+renderHBarChart('phaseChart', phaseItems, {{ leftPad: 205, rightPad: 145 }});
 
-// 2. Flag comparison
-const flagItems = [];
-if (o2Reg) flagItems.push({{ label: '10 Regular TUs · -O2 (base)', val: o2Reg, text: `${{fmtMs(o2Reg)}} (4.59 MB .o)`, color: 'var(--c-2)' }});
-if (osReg) flagItems.push({{ label: '10 Regular TUs · -Os', val: osReg, text: `${{fmtMs(osReg)}} (${{((osReg-o2Reg)/o2Reg*100).toFixed(1)}}%, 4.48 MB .o)`, color: 'var(--c-3)' }});
-if (o1Reg) flagItems.push({{ label: '10 Regular TUs · -O1', val: o1Reg, text: `${{fmtMs(o1Reg)}} (${{((o1Reg-o2Reg)/o2Reg*100).toFixed(1)}}%, 4.62 MB .o)`, color: 'var(--c-3)' }});
-if (invokerMs(rO2)) flagItems.push({{ label: '36 MB InvokerTable · -O2', val: invokerMs(rO2), text: `${{fmtMs(invokerMs(rO2))}} (20.0 MB .o)`, color: 'var(--c-1)' }});
-if (invokerMs(rOs)) flagItems.push({{ label: '36 MB InvokerTable · -Os', val: invokerMs(rOs), text: `${{fmtMs(invokerMs(rOs))}} (${{((invokerMs(rOs)-invokerMs(rO2))/invokerMs(rO2)*100).toFixed(1)}}%)`, color: 'var(--c-4)' }});
-if (hashRun) {{
-  flagItems.push({{ label: '961-TU Hash Diff · Old shell', val: mval(hashRun,'compile:hash_diff_old'), text: fmtMs(mval(hashRun,'compile:hash_diff_old')), color: 'var(--c-1)' }});
-  flagItems.push({{ label: '961-TU Hash Diff · New awk', val: mval(hashRun,'compile:hash_diff_new'), text: `${{fmtMs(mval(hashRun,'compile:hash_diff_new'))}} (1,372× faster)`, color: 'var(--c-3)' }});
-}}
-renderHBarChart('flagChart', flagItems, {{ leftPad: 195, rightPad: 155 }});
-
-// 3. Runtime Frame Budget
+// 5. Runtime frame budget
 const rtItems = [];
 if (latestRun) {{
   rtItems.push(
@@ -374,35 +366,12 @@ if (latestRun) {{
     {{ label: 'Render Thread (CPU)', val: mval(latestRun,'steady:rnd_ms_avg'), text: `${{mval(latestRun,'steady:rnd_ms_avg').toFixed(2)}} ms`, color: 'var(--c-3)' }},
     {{ label: 'Frame Time p50', val: mval(latestRun,'steady:ms_p50_avg'), text: `${{mval(latestRun,'steady:ms_p50_avg').toFixed(2)}} ms (89.6 FPS)`, color: 'var(--c-5)' }},
     {{ label: 'Frame Time p99', val: mval(latestRun,'steady:ms_p99_avg'), text: `${{mval(latestRun,'steady:ms_p99_avg').toFixed(2)}} ms (worst 33.4ms)`, color: 'var(--c-4)' }},
-    {{ label: '90 Hz Budget (Target)', val: 11.11, text: '11.11 ms', color: '#64748b' }},
-    {{ label: '60 Hz Budget (Target)', val: 16.67, text: '16.67 ms', color: '#475569' }},
+    {{ label: '90 Hz / 60 Hz Budgets', val: 16.67, text: '11.11 ms (90Hz) · 16.67 ms (60Hz)', color: '#64748b' }},
   );
 }}
-renderHBarChart('runtimeChart', rtItems, {{ leftPad: 175, rightPad: 165 }});
+renderHBarChart('runtimeChart', rtItems, {{ leftPad: 170, rightPad: 185 }});
 
-// 4. Per-TU comparison
-const tuItems = [];
-if (rO2 && rOs) {{
-  const topNames = ['GenericMethods__12.cpp', 'System.Xml__19.cpp', 'System.Data__17.cpp', 'Generics__228.cpp', 'Assembly-CSharp__24.cpp'];
-  const mapOf = (r) => Object.fromEntries((r?.tus || []).map(t => [t.tu_name, t]));
-  const m2 = mapOf(rO2), ms = mapOf(rOs), m1 = mapOf(rO1);
-  for (const name of topNames) {{
-    if (!m2[name]) continue;
-    const shortName = name.replace('.cpp', '');
-    tuItems.push({{ label: `${{shortName}} (-O2)`, val: m2[name].elapsed_ms, text: fmtMs(m2[name].elapsed_ms), color: 'var(--c-2)' }});
-    if (ms[name]) {{
-      const d = ((ms[name].elapsed_ms - m2[name].elapsed_ms) / m2[name].elapsed_ms * 100).toFixed(0);
-      tuItems.push({{ label: `  ↳ -Os`, val: ms[name].elapsed_ms, text: `${{fmtMs(ms[name].elapsed_ms)}} (${{d}}%)`, color: 'var(--c-3)' }});
-    }}
-    if (m1[name]) {{
-      const d1 = ((m1[name].elapsed_ms - m2[name].elapsed_ms) / m2[name].elapsed_ms * 100).toFixed(0);
-      tuItems.push({{ label: `  ↳ -O1`, val: m1[name].elapsed_ms, text: `${{fmtMs(m1[name].elapsed_ms)}} (${{d1}}%)`, color: 'var(--c-5)' }});
-    }}
-  }}
-}}
-renderHBarChart('tuChart', tuItems, {{ leftPad: 195, rightPad: 120 }});
-
-// 5. Experiments + Runs DB table
+// 6. Experiments & Runs DB
 const expEl = document.getElementById('expTable');
 if (DATA.experiments.length) {{
   expEl.innerHTML = `<table>
@@ -429,7 +398,7 @@ function renderRuns() {{
   const filtered = activeKind === 'all' ? DATA.runs : DATA.runs.filter(r => r.kind === activeKind);
   document.getElementById('runsTable').innerHTML = `<table>
     <thead><tr><th>Kind</th><th>Label</th><th>Device</th><th>Git</th><th class="num">Key Result</th></tr></thead>
-    <tbody>${{[...filtered].reverse().map(r => {{
+    <tbody>${{[...filtered].reverse().slice(0, 14).map(r => {{
       let km = '—';
       if (r.kind === 'compile_micro') {{
         km = mval(r,'compile:hash_diff_old') != null
