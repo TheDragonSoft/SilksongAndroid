@@ -88,6 +88,16 @@ def _flatten_metrics(data: dict[str, Any]) -> list[tuple[str, str, float, bool]]
         add("launch:first_scene_median", "ms", (ls.get("first_scene_t_ms") or {}).get("median"), True)
         add("launch:shader_warmup_median", "ms", (ls.get("shader_warmup_total_ms") or {}).get("median"), True)
         p = data.get("perf") or {}
+        st = p.get("steady") or {}
+        add("steady:fps_avg", "fps", st.get("fps_avg"), False)
+        add("steady:ms_p50_avg", "ms", st.get("ms_p50_avg"), True)
+        add("steady:ms_p99_avg", "ms", st.get("ms_p99_avg"), True)
+        add("steady:pct_at_cap_avg", "%", st.get("pct_at_cap_avg"), False)
+        add("steady:main_ms_avg", "ms", st.get("main_ms_avg"), True)
+        add("steady:rnd_ms_avg", "ms", st.get("rnd_ms_avg"), True)
+        add("steady:gpu_ms_avg", "ms", st.get("gpu_ms_avg"), True)
+        add("steady:gpu_pct_avg", "%", st.get("gpu_pct_avg"), True)
+        add("steady:curr_ma_avg", "mA", st.get("curr_ma_avg"), True)
         add("perf:fps_avg", "fps", p.get("fps_avg"), False)
         add("perf:fps_min", "fps", p.get("fps_min"), False)
         add("perf:ms_avg", "ms", p.get("ms_avg"), True)
@@ -101,6 +111,7 @@ def _flatten_metrics(data: dict[str, Any]) -> list[tuple[str, str, float, bool]]
         add("perf:draw_calls_avg", "dc", p.get("draw_calls_avg"), True)
         add("perf:setpass_avg", "sp", p.get("setpass_avg"), True)
         add("perf:unity_ram_mb_avg", "MB", p.get("unity_ram_mb_avg"), True)
+        add("perf:curr_ma_avg", "mA", p.get("curr_ma_avg"), True)
         add("perf:watts_avg", "W", p.get("watts_avg"), True)
         add("perf:mj_per_frame_avg", "mJ", p.get("mj_per_frame_avg"), True)
         mi = data.get("meminfo") or {}

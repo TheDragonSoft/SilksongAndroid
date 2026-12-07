@@ -151,18 +151,81 @@ def parse_perf_csv(text: str) -> dict[str, Any]:
     sp_vals = col_floats("sp", ignore_negative=True)
     bt_vals = col_floats("bt", ignore_negative=True)
     ram_vals = col_floats("ram_mb", ignore_negative=True)
+    curr_ma_vals = [abs(v) for v in col_floats("curr_ma") if v != 0]
     watts_vals = col_floats("watts", ignore_negative=True)
     mj_vals = col_floats("mj_per_frame", ignore_negative=True)
     temp_vals = col_floats("batt_temp_c")
 
     scenes: dict[str, int] = {}
+    rows_by_scene: dict[str, list[dict[str, str]]] = {}
     for r in rows:
         sc = (r.get("scene") or "").strip() or "(unknown)"
         scenes[sc] = scenes.get(sc, 0) + 1
+        rows_by_scene.setdefault(sc, []).append(r)
+
+    def _scene_floats(srows: list[dict[str, str]], name: str, *, ignore_negative: bool = False, abs_nonzero: bool = False) -> list[float]:
+        vals: list[float] = []
+        for r in srows:
+            raw = (r.get(name) or "").strip()
+            if not raw:
+                continue
+            try:
+                v = float(raw)
+            except ValueError:
+                continue
+            if abs_nonzero:
+                if v == 0:
+                    continue
+                v = abs(v)
+            elif ignore_negative and v < 0:
+                continue
+            vals.append(v)
+        return vals
+
+    by_scene: dict[str, Any] = {}
+    for sc, srows in rows_by_scene.items():
+        # Skip the first 2 transition rows when a scene has >= 5 rows so steady-state
+        # numbers are not skewed by scene-load stalls.
+        steady = srows[2:] if len(srows) >= 5 else srows
+        sfps = _scene_floats(steady, "fps")
+        sp50 = _scene_floats(steady, "ms_p50")
+        sp99 = _scene_floats(steady, "ms_p99")
+        scap = _scene_floats(steady, "pct_at_cap")
+        smain = _scene_floats(steady, "main_ms")
+        srnd = _scene_floats(steady, "rnd_ms")
+        sgpu_ms = [v for v in _scene_floats(steady, "gpu_ms") if v > 0]
+        sgpu_pct = _scene_floats(steady, "gpu_pct", ignore_negative=True)
+        sgpu_mhz = _scene_floats(steady, "gpu_mhz", ignore_negative=True)
+        scurr = _scene_floats(steady, "curr_ma", abs_nonzero=True)
+        sall_max = _scene_floats(srows, "ms_max")
+        by_scene[sc] = {
+            "total_rows": len(srows),
+            "steady_rows": len(steady),
+            "fps_avg": mean_or_none(sfps),
+            "fps_min": round(min(sfps), 2) if sfps else None,
+            "ms_p50_avg": mean_or_none(sp50),
+            "ms_p99_avg": mean_or_none(sp99),
+            "ms_p99_worst": round(max(sp99), 2) if sp99 else None,
+            "transition_max_ms": round(max(sall_max), 2) if sall_max else None,
+            "pct_at_cap_avg": mean_or_none(scap),
+            "main_ms_avg": mean_or_none(smain),
+            "rnd_ms_avg": mean_or_none(srnd),
+            "gpu_ms_avg": mean_or_none(sgpu_ms),
+            "gpu_pct_avg": mean_or_none(sgpu_pct),
+            "gpu_mhz_avg": mean_or_none(sgpu_mhz),
+            "curr_ma_avg": mean_or_none(scurr),
+        }
+
+    # Pick the longest steady scene as the primary steady-state summary.
+    primary_scene = max(by_scene.items(), key=lambda kv: kv[1]["steady_rows"])[0] if by_scene else None
+    steady_summary = by_scene[primary_scene] if primary_scene else {}
 
     agg: dict[str, Any] = {
         "sample_rows": len(rows),
         "scenes": scenes,
+        "primary_scene": primary_scene,
+        "steady": steady_summary,
+        "by_scene": by_scene,
         "fps_avg": mean_or_none(fps_vals),
         "fps_min": round(min(fps_vals), 2) if fps_vals else None,
         "fps_max": round(max(fps_vals), 2) if fps_vals else None,
@@ -184,6 +247,7 @@ def parse_perf_csv(text: str) -> dict[str, Any]:
         "batches_avg": mean_or_none(bt_vals),
         "unity_ram_mb_avg": mean_or_none(ram_vals),
         "unity_ram_mb_peak": round(max(ram_vals), 2) if ram_vals else None,
+        "curr_ma_avg": mean_or_none(curr_ma_vals),
         "watts_avg": mean_or_none(watts_vals),
         "mj_per_frame_avg": mean_or_none(mj_vals),
         "batt_temp_c_start": temp_vals[0] if temp_vals else None,
@@ -217,6 +281,7 @@ def _parse_launch_events(log_text: str) -> dict[str, Any]:
         ln.strip()
         for ln in log_text.splitlines()
         if any(tok in ln for tok in ("FATAL EXCEPTION", "Fatal signal", "Failed to load Il2CPP", "dlopen failed"))
+        and "libpenguin.so" not in ln
     ]
 
     return {
@@ -250,6 +315,10 @@ def run_runtime_benchmark(
 ) -> Path:
     dev_serial = detect_adb_serial(serial)
     dev = device_info(dev_serial)
+
+    lock_state = adb_shell(dev_serial, "dumpsys window | grep -E 'mDreamingLockscreen|isStatusBarKeyguard'")
+    if "mDreamingLockscreen=true" in lock_state or "isStatusBarKeyguard=true" in lock_state:
+        print("[runtime] WARNING: device screen appears locked; Unity will pause until unlocked.")
 
     # Check if game appears ported on device before launching GameActivity.
     has_lib = adb_shell(

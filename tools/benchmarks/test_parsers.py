@@ -82,6 +82,9 @@ def main() -> None:
     assert pr["ms_p99_worst"] == 19.1
     assert pr["batt_temp_c_delta"] == 0.2
     assert pr["draw_calls_avg"] == 122.0
+    assert pr["curr_ma_avg"] == 860.0
+    assert pr["primary_scene"] == "Menu_Title"
+    assert abs(pr["steady"]["fps_avg"] - 59.75) < 0.01
 
     ev = _parse_launch_events(
         "I/ActivityTaskManager: Displayed com.jakobkhansen.silksong/dev.silksong.shell.GameActivity for user 0: +2s410ms\n"
