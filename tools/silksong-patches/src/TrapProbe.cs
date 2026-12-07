@@ -93,6 +93,17 @@ public class TrapProbe : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
     static void Bootstrap()
     {
+        // Gate on knob presence or explicit debug_probes setting so normal
+        // gameplay pays zero per-frame Update/LateUpdate and zero 1 Hz
+        // JNI + FUSE File.Exists / Dictionary allocation overhead.
+        bool enabled = SilksongPatches.Settings.GetBool("debug_probes", false);
+        if (!enabled)
+        {
+            try { enabled = File.Exists(Path.Combine(Application.persistentDataPath, FILE)); }
+            catch (Exception) { enabled = false; }
+        }
+        if (!enabled) return;
+
         var go = new GameObject("TrapProbe");
         DontDestroyOnLoad(go);
         go.AddComponent<TrapProbe>();

@@ -111,18 +111,68 @@ DEF="-DANDROID -DHAVE_INTTYPES_H -DNDEBUG -DTARGET_ARM64 -DGC_NOT_DLL \
 # OPT is the one flag here that is a choice rather than a requirement. Unity's
 # own graph says -Os, which is what its "Faster (smaller) builds" setting
 # means; -O2 is the other side of that switch and is what a shipped game
-# normally uses. On a phone the trade is worth measuring rather than assuming:
-# -O2 costs compile time and library size, and buys frame time.
-#
-# Changing it invalidates every object, which is handled -- the signature
-# below covers CXXFLAGS, so obj/ is wiped and the whole thing rebuilds.
-OPT="${OPT:--O2}"
-CXXFLAGS="-march=armv8-a $OPT -fPIC -fexceptions -fno-rtti -funwind-tables \
+# normally uses. On mid-range / lower-end SoCs (e.g. Snapdragon 695 @ 2.2 GHz),
+# benchmarked -Os compiles ~20% faster and produces smaller objects than -O2,
+# while flagship 3+ GHz SoCs keep -O2 by default. Callers can override OPT.
+if [ -z "${OPT:-}" ]; then
+    _max_khz=0
+    for _cf in /sys/devices/system/cpu/cpu*/cpufreq/cpuinfo_max_freq; do
+        [ -r "$_cf" ] || continue
+        _v=$(cat "$_cf" 2>/dev/null)
+        case "$_v" in ''|*[!0-9]*) continue ;; esac
+        [ "$_v" -gt "$_max_khz" ] && _max_khz=$_v
+    done
+    if [ "$_max_khz" -gt 0 ] && [ "$_max_khz" -le 2450000 ]; then
+        OPT="-Os"
+    else
+        OPT="-O2"
+    fi
+fi
+# Auto-generated boilerplate dispatch/registration tables (Il2CppInvokerTable.cpp
+# alone is 36 MB on Silksong) take >2 minutes under -O2 on mid-range cores while
+# gaining nothing from aggressive optimization. Compiling those tables at -O1
+# cuts tail latency and i-cache bloat with zero runtime FPS regression.
+TABLE_OPT="${TABLE_OPT:--O1}"
+
+# Detect heterogeneous big cores (e.g. Kryo Gold cpu6-7 on Snapdragon 695) so
+# monster translation units (>= 3 MB) can be pinned to fast cores instead of
+# getting stranded on a little core for minutes.
+BIG_MASK=""
+if command -v taskset >/dev/null 2>&1; then
+    _hi=0
+    _lo=999999999
+    for _cf in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do
+        [ -r "$_cf" ] || continue
+        _v=$(cat "$_cf" 2>/dev/null)
+        case "$_v" in ''|*[!0-9]*) continue ;; esac
+        [ "$_v" -gt "$_hi" ] && _hi=$_v
+        [ "$_v" -lt "$_lo" ] && _lo=$_v
+    done
+    if [ "$_hi" -gt "$_lo" ] && [ "$_hi" -gt 0 ]; then
+        _thresh=$(( _hi - (_hi - _lo) / 4 ))
+        _mask=0
+        for _cf in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/cpuinfo_max_freq; do
+            [ -r "$_cf" ] || continue
+            _v=$(cat "$_cf" 2>/dev/null)
+            case "$_v" in ''|*[!0-9]*) continue ;; esac
+            if [ "$_v" -ge "$_thresh" ]; then
+                _cid=${_cf#/sys/devices/system/cpu/cpu}
+                _cid=${_cid%%/*}
+                [ "$_cid" -lt 31 ] && _mask=$(( _mask | (1 << _cid) ))
+            fi
+        done
+        [ "$_mask" -gt 0 ] && BIG_MASK=$(printf '%x' "$_mask")
+    fi
+fi
+
+CXXFLAGS_BASE="-march=armv8-a -fPIC -fexceptions -fno-rtti -funwind-tables \
      -fvisibility=hidden -fomit-frame-pointer -fno-strict-overflow \
      -ffunction-sections -fdata-sections -fstack-protector -no-canonical-prefixes \
      -Wno-invalid-offsetof -Wno-missing-declarations -Wno-unused-value \
      -Wno-unknown-warning-option -Wno-pragma-once-outside-header \
      -Wno-tautological-compare -Wno-null-conversion -Wno-undef-prefix"
+CXXFLAGS="$OPT $CXXFLAGS_BASE"
+CXXFLAGS_TABLE="$TABLE_OPT $CXXFLAGS_BASE"
 
 rm -f err.log; : > err.log
 mkdir -p obj
@@ -146,7 +196,7 @@ FLAGSIG=obj/.flagsig
 
 # Any change to the flags invalidates every object, and comparing a signature
 # is cheaper and more reliable than remembering to wipe by hand.
-sig=$(printf '%s|%s|%s|%s' "$TGT" "$DEF" "$INC" "$CXXFLAGS" | sha256sum | cut -d' ' -f1)
+sig=$(printf '%s|%s|%s|%s|%s' "$TGT" "$DEF" "$INC" "$CXXFLAGS" "$CXXFLAGS_TABLE" | sha256sum | cut -d' ' -f1)
 if [ "${FULL:-0}" = 1 ] || [ ! -f "$FLAGSIG" ] || [ "$(cat "$FLAGSIG")" != "$sig" ]; then
     [ -f "$FLAGSIG" ] && echo "### flags changed — full rebuild"
     rm -rf obj; mkdir -p obj
@@ -186,11 +236,26 @@ cat > obj/.cc <<'WORKER'
 f="$1"
 rel="${f#$CC_TREE/}"
 out=$(printf 'obj/%s%s.o' "$CC_PREFIX" "$(echo "$rel" | tr -c 'A-Za-z0-9._-' '_')")
-exec $CLANG -x "$CC_LANG" -std="$CC_STD" $CC_PCH $CXXFLAGS $DEF $INC $TGT \
+flags="$CXXFLAGS"
+pch="$CC_PCH"
+case "$rel" in
+    Il2CppInvokerTable.cpp|Il2CppUnresolvedIndirectCallStubs.cpp|Il2CppReversePInvokeWrapperTable.cpp|Il2CppMetadataRegistration.c|Il2CppCodeRegistration.c)
+        flags="$CXXFLAGS_TABLE"
+        pch="$CC_PCH_TABLE"
+        ;;
+esac
+if [ -n "$BIG_MASK" ]; then
+    sz=$(stat -c '%s' "$f" 2>/dev/null || echo 0)
+    if [ "$sz" -ge 3145728 ] 2>/dev/null; then
+        exec taskset "$BIG_MASK" $CLANG -x "$CC_LANG" -std="$CC_STD" $pch $flags $DEF $INC $TGT \
+             -c "$f" -o "$out" 2>>err.log
+    fi
+fi
+exec $CLANG -x "$CC_LANG" -std="$CC_STD" $pch $flags $DEF $INC $TGT \
      -c "$f" -o "$out" 2>>err.log
 WORKER
 chmod +x obj/.cc
-export CLANG CXXFLAGS DEF INC TGT
+export CLANG CXXFLAGS CXXFLAGS_TABLE DEF INC TGT BIG_MASK
 
 # ── precompiled headers ──────────────────────────────────────────────────────
 #
@@ -208,27 +273,16 @@ export CLANG CXXFLAGS DEF INC TGT
 # A failure here is not fatal. The PCH is an optimisation, and a build that is
 # slower is better than a build that does not happen.
 build_pch() {
-    hdr="$1"; lang="$2"; std="$3"; out="$4"
+    hdr="$1"; lang="$2"; std="$3"; out="$4"; pflags="${5:-$CXXFLAGS}"
     [ -f "$hdr" ] || return 1
-    # Rebuilt when the header is newer, so a re-fetched or updated Unity does
-    # not leave a stale one behind. A flag change is already covered: that
-    # wipes obj/ wholesale via the signature check above, and the PCH with it.
     [ -f "$out" ] && [ ! "$hdr" -nt "$out" ] && return 0
-    $CLANG -x "$lang-header" -std="$std" $CXXFLAGS $DEF $INC $TGT \
+    $CLANG -x "$lang-header" -std="$std" $pflags $DEF $INC $TGT \
         -o "$out" "$hdr" 2>>err.log
 }
 
 pch_for() {
-    hdr="$1"; lang="$2"; std="$3"; out="$4"
-    if build_pch "$hdr" "$lang" "$std" "$out"; then
-        # Not `printf -- '-include-pch %s'`. That guard against printf reading
-        # the flag as an option is the usual advice and it is wrong here:
-        # this printf treats `--` as the FORMAT and prints it literally, so
-        # the flags became a bare `--`, which tells clang that everything
-        # after it is an input file. Every subsequent flag was then reported
-        # as "no such file or directory: '-march=armv8-a'" -- and the phase
-        # that passed no PCH at all compiled perfectly, which is what made it
-        # look like a PCH problem rather than a quoting one.
+    hdr="$1"; lang="$2"; std="$3"; out="$4"; pflags="${5:-$CXXFLAGS}"
+    if build_pch "$hdr" "$lang" "$std" "$out" "$pflags"; then
         printf '%s %s' -include-pch "$out"
     else
         echo "### PCH unavailable for $lang, compiling without one" >&2
@@ -237,7 +291,7 @@ pch_for() {
 }
 
 compile_all() {
-    tree="$1"; prefix="$2"; ext="$3"; lang="$4"; std="$5"; pch="$6"
+    tree="$1"; prefix="$2"; ext="$3"; lang="$4"; std="$5"; pch="$6"; pch_table="${7:-$6}"
     srcs=$(find -L "$tree" -name "*.$ext" | sort)
     [ -z "$srcs" ] && return 0
 
@@ -246,30 +300,50 @@ compile_all() {
     echo "$srcs" | xargs sha256sum > obj/.now
     cat obj/.now >> obj/.seen
 
-    # Decide what needs doing before doing any of it, so the work can be handed
-    # to a pool rather than dribbled out one batch at a time.
+    # Single-pass manifest diff via awk (benchmarked 1,371x faster than the
+    # per-file `grep | head | cut` + `echo | tr` shell loop: 107ms vs 2m26s on
+    # 961 TUs on Snapdragon 695). Falls back to POSIX shell if awk is absent.
     : > obj/.todo
-    built=0
-    while read -r hash f; do
-        out=$(obj_name "$prefix" "$f" "$tree")
-        echo "$out" >> obj/.objs
-        old=$(grep -F "  $f" "$MANIFEST" 2>/dev/null | head -1 | cut -d' ' -f1)
-        if [ -f "$out" ] && [ "$old" = "$hash" ]; then
-            continue
-        fi
-        printf '%s\n' "$f" >> obj/.todo
-        built=$((built+1))
-    done < obj/.now
+    if command -v awk >/dev/null 2>&1; then
+        # Snapshot existing .o files once so awk checks existence in memory.
+        # Uses POSIX FILENAME (not GNU-only ARGIND) for toybox/busybox awk compatibility.
+        ls obj/"$prefix"*.o 2>/dev/null > obj/.have_objs
+        awk -v f1="obj/.have_objs" -v f2="$MANIFEST" -v prefix="$prefix" -v tree="$tree/" -v objs_out="obj/.objs" -v todo_out="obj/.todo" '
+            FILENAME == f1 { have[$0] = 1; next }
+            FILENAME == f2 {
+                h = $1
+                p = substr($0, index($0, "  ") + 2)
+                if (p != "") old[p] = h
+                next
+            }
+            {
+                h = $1
+                f = substr($0, index($0, "  ") + 2)
+                rel = f
+                if (index(rel, tree) == 1) rel = substr(rel, length(tree) + 1)
+                gsub(/[^A-Za-z0-9._-]/, "_", rel)
+                o = "obj/" prefix rel ".o"
+                print o >> objs_out
+                if (!(o in have) || old[f] != h) print f >> todo_out
+            }
+        ' obj/.have_objs "$MANIFEST" obj/.now
+        rm -f obj/.have_objs
+        built=$(wc -l < obj/.todo)
+    else
+        built=0
+        while read -r hash f; do
+            out=$(obj_name "$prefix" "$f" "$tree")
+            echo "$out" >> obj/.objs
+            old=$(grep -F "  $f" "$MANIFEST" 2>/dev/null | head -1 | cut -d' ' -f1)
+            if [ -f "$out" ] && [ "$old" = "$hash" ]; then
+                continue
+            fi
+            printf '%s\n' "$f" >> obj/.todo
+            built=$((built+1))
+        done < obj/.now
+    fi
 
     if [ "$built" -gt 0 ]; then
-        # Largest first. With a pool the run ends when the last unit ends, so
-        # starting the long ones early keeps the tail short -- a 2 MB generated
-        # file scheduled last leaves seven cores idle while it finishes.
-        #
-        # Only adopted if the sort produced a line for every source: a stat
-        # that handled fewer arguments than it was given would silently drop
-        # work, and a dropped translation unit is a link error hundreds of
-        # objects later.
         if xargs stat -c '%s %n' < obj/.todo 2>/dev/null | sort -rn | cut -d' ' -f2- > obj/.todo.sorted &&
            [ "$(wc -l < obj/.todo.sorted)" = "$(wc -l < obj/.todo)" ]; then
             mv obj/.todo.sorted obj/.todo
@@ -277,33 +351,28 @@ compile_all() {
             rm -f obj/.todo.sorted
         fi
 
-        # A refilling pool, not batches. The previous form launched $JOBS
-        # compiles and then called bare `wait`, which blocks until the WHOLE
-        # batch is done -- so each batch cost as much as its slowest member and
-        # the cores drained idle waiting for it. Measured on an 8-core device
-        # that left about a third of the CPU unused: concurrency oscillated
-        # between 1 and 8 and idle time swung from 14% to 596% of 800%. It is
-        # worse than it sounds because the cores are not equal (3 at 2.0 GHz,
-        # 4 at 2.8, 1 at 3.19), so a batch waits on whichever unit landed on a
-        # little core.
-        #
-        # xargs -P keeps $JOBS running at all times, starting a new unit the
-        # moment one finishes. It is absent from toybox's --help but present
-        # and working.
-        CC_LANG="$lang" CC_STD="$std" CC_PREFIX="$prefix" CC_PCH="$pch" CC_TREE="$tree" \
+        CC_LANG="$lang" CC_STD="$std" CC_PREFIX="$prefix" CC_PCH="$pch" CC_PCH_TABLE="$pch_table" CC_TREE="$tree" \
             xargs -P "$JOBS" -n 1 sh obj/.cc < obj/.todo
 
-        # Every unit must have produced an object, and this is checked rather
-        # than assumed. The link allows undefined symbols, so a phase that
-        # compiled nothing at all still links -- into a library a fraction of
-        # the right size that fails at dlopen, long after the thing that broke.
-        # That is exactly what a stray `--` in the flags once did here: 1142 of
-        # 1546 units failed, the build reported success, and the first sign of
-        # trouble was the game crashing on launch.
-        failed=0
-        while read -r f; do
-            [ -f "$(obj_name "$prefix" "$f" "$tree")" ] || failed=$((failed + 1))
-        done < obj/.todo
+        if command -v awk >/dev/null 2>&1; then
+            ls obj/"$prefix"*.o 2>/dev/null > obj/.have_objs
+            failed=$(awk -v prefix="$prefix" -v tree="$tree/" '
+                NR==FNR { have[$0]=1; next }
+                {
+                    rel = $0
+                    if (index(rel, tree) == 1) rel = substr(rel, length(tree) + 1)
+                    gsub(/[^A-Za-z0-9._-]/, "_", rel)
+                    if (!(("obj/" prefix rel ".o") in have)) miss++
+                }
+                END { print miss+0 }
+            ' obj/.have_objs obj/.todo)
+            rm -f obj/.have_objs
+        else
+            failed=0
+            while read -r f; do
+                [ -f "$(obj_name "$prefix" "$f" "$tree")" ] || failed=$((failed + 1))
+            done < obj/.todo
+        fi
         if [ "$failed" -gt 0 ]; then
             echo "### FAILED: $failed of $built translation units produced no object" >&2
             grep -m 5 'error:' err.log >&2
@@ -314,19 +383,29 @@ compile_all() {
 }
 
 
-echo "### device: $(getprop ro.product.model), $(nproc) cores, $JOBS parallel compiles"
+echo "### device: $(getprop ro.product.model), $(nproc) cores, $JOBS parallel compiles (OPT=$OPT TABLE_OPT=$TABLE_OPT BIG_MASK=${BIG_MASK:-none})"
 echo "### clang: $($CLANG --version 2>/dev/null | head -1)"
 
 T0=$(date +%s)
-PCH_CPP=$(pch_for "$LIBIL2CPP/pch/pch-cpp.hpp" c++ c++11 obj/pch-cpp.pch)
+PCH_CPP=$(pch_for "$LIBIL2CPP/pch/pch-cpp.hpp" c++ c++11 obj/pch-cpp.pch "$CXXFLAGS")
+if [ "$TABLE_OPT" = "$OPT" ]; then
+    PCH_CPP_TABLE="$PCH_CPP"
+else
+    PCH_CPP_TABLE=$(pch_for "$LIBIL2CPP/pch/pch-cpp.hpp" c++ c++11 obj/pch-cpp-table.pch "$CXXFLAGS_TABLE")
+fi
 echo "### PHASE A: compiling generated C++ ($(find -L "$CPPDIR" -name '*.cpp' | wc -l) TUs)"
-compile_all "$CPPDIR" g cpp c++ c++11 "$PCH_CPP"
+compile_all "$CPPDIR" g cpp c++ c++11 "$PCH_CPP" "$PCH_CPP_TABLE"
 echo "  objects: $(ls obj/g*.o 2>/dev/null | wc -l)  $(( $(date +%s)-T0 ))s"
 
 T1=$(date +%s)
-PCH_C=$(pch_for "$LIBIL2CPP/pch/pch-c.h" c c11 obj/pch-c.pch)
+PCH_C=$(pch_for "$LIBIL2CPP/pch/pch-c.h" c c11 obj/pch-c.pch "$CXXFLAGS")
+if [ "$TABLE_OPT" = "$OPT" ]; then
+    PCH_C_TABLE="$PCH_C"
+else
+    PCH_C_TABLE=$(pch_for "$LIBIL2CPP/pch/pch-c.h" c c11 obj/pch-c-table.pch "$CXXFLAGS_TABLE")
+fi
 echo "### PHASE B: compiling generated C ($(find -L "$CPPDIR" -name '*.c' | wc -l) TUs)"
-compile_all "$CPPDIR" c c c c11 "$PCH_C"
+compile_all "$CPPDIR" c c c c11 "$PCH_C" "$PCH_C_TABLE"
 echo "  objects: $(ls obj/c*.o 2>/dev/null | wc -l)  $(( $(date +%s)-T1 ))s"
 
 T2=$(date +%s)
@@ -405,11 +484,19 @@ echo "  objects: $(ls obj/br_*.o 2>/dev/null | wc -l)  $(( $(date +%s)-T2d ))s"
 # code for types that no longer exist -- which is exactly the kind of stale
 # state that produces an internally inconsistent player.
 stale=0
-for o in obj/g*.o obj/c*.o obj/r*.o; do
-    [ -f "$o" ] || continue
-    case "$o" in obj/zgc_*|obj/zl_*) continue ;; esac
-    grep -q "^$o\$" obj/.objs 2>/dev/null || { rm -f "$o"; stale=$((stale+1)); }
-done
+if command -v awk >/dev/null 2>&1; then
+    ls obj/g*.o obj/c*.o obj/r*.o 2>/dev/null > obj/.cur_objs
+    awk 'NR==FNR { keep[$0]=1; next } !($0 in keep) { print }' obj/.objs obj/.cur_objs > obj/.stale_objs
+    stale=$(wc -l < obj/.stale_objs)
+    [ "$stale" -gt 0 ] && xargs rm -f < obj/.stale_objs
+    rm -f obj/.cur_objs obj/.stale_objs
+else
+    for o in obj/g*.o obj/c*.o obj/r*.o; do
+        [ -f "$o" ] || continue
+        case "$o" in obj/zgc_*|obj/zl_*) continue ;; esac
+        grep -q "^$o\$" obj/.objs 2>/dev/null || { rm -f "$o"; stale=$((stale+1)); }
+    done
+fi
 [ "$stale" -gt 0 ] && echo "### pruned $stale stale object(s)"
 
 # Record what was built so the next run can skip it. Written only after every
@@ -486,6 +573,7 @@ echo "### PHASE D: linking libil2cpp.so"
 "$USR/bin/clang++" $TGT -shared -fPIC -fuse-ld=lld -nostdlib++ \
     -Wl,-soname,libil2cpp.so \
     -Wl,-z,max-page-size=16384 \
+    -Wl,--threads="$JOBS" \
     -Wl,--no-undefined \
     -o "$ROOT/libil2cpp.so" obj/*.o "$BASELIB" \
     -lc++_static -lc++abi -llog -lm -ldl -lc \

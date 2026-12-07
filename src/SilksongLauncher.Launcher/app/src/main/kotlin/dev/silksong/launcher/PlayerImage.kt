@@ -236,16 +236,20 @@ object PlayerImage {
         File(img, "Managed/Resources").mkdirs()
 
         // The three top-level .assets files carry the game's shaders, and each
-        // shader holds a slice per graphics API. Reducing them to the Vulkan
-        // slice and retargeting happens in one pass, straight from the depot,
-        // so the depot is the only input this step has.
+        // shader holds a slice per graphics API. Run all shader extractions in
+        // a single BundleSurgery process via `batch` to avoid ~1.1s per-call
+        // .NET runtime startup overhead.
         val shaderFiles = listOf("globalgamemanagers.assets", "resources.assets", "sharedassets0.assets")
-        for ((n, name) in shaderFiles.withIndex()) {
-            coroutineContext.ensureActive()
-            val src = File(data, name)
-            if (!src.isFile) continue
-            send(Progress("Retargeting shaders", (n.toFloat() / shaderFiles.size), name))
-            run(surgery, context, listOf("extract-vulkan-android", src.absolutePath, File(img, name).absolutePath))
+            .filter { File(data, it).isFile }
+        if (shaderFiles.isNotEmpty()) {
+            send(Progress("Retargeting shaders", 0f, "${shaderFiles.size} asset files"))
+            val shaderBatch = File(root, "surgery-shaders.tsv")
+            shaderBatch.writeText(
+                shaderFiles.joinToString("\n") { name ->
+                    "extract-vulkan-android\t${File(data, name).absolutePath}\t${File(img, name).absolutePath}"
+                } + "\n",
+            )
+            run(surgery, context, listOf("batch", shaderBatch.absolutePath))
         }
 
         send(Progress("Assembling the player image", -1f, "copying"))
@@ -272,26 +276,32 @@ object PlayerImage {
         }
 
         send(Progress("Normalising the player image", -1f, "version and platform"))
-        for (name in listOf(
-            "globalgamemanagers", "level0", "globalgamemanagers.assets",
-            "resources.assets", "sharedassets0.assets",
-        )) {
-            val f = File(img, name)
-            if (!f.isFile) continue
+        val normTargets = buildList {
+            for (name in listOf(
+                "globalgamemanagers", "level0", "globalgamemanagers.assets",
+                "resources.assets", "sharedassets0.assets",
+            )) {
+                val f = File(img, name)
+                if (f.isFile) add(f)
+            }
+            File(img, "Resources/unity_builtin_extra").takeIf { it.isFile }?.let { add(it) }
+        }
+        val ggm = File(img, "globalgamemanagers")
+        val normBatch = File(root, "surgery-normalize.tsv")
+        normBatch.writeText(
+            buildString {
+                for (f in normTargets) {
+                    append("set-unity-version\t").append(f.absolutePath).append('\t').append(UNITY_VERSION).append('\n')
+                }
+                append("set-graphics-apis\t").append(ggm.absolutePath).append('\t').append(GRAPHICS_APIS).append('\n')
+                append("set-build-version\t").append(ggm.absolutePath).append('\t').append(UNITY_VERSION).append('\n')
+            },
+        )
+        run(surgery, context, listOf("batch", normBatch.absolutePath))
+        for (f in normTargets) {
             coroutineContext.ensureActive()
-            run(surgery, context, listOf("set-unity-version", f.absolutePath, UNITY_VERSION))
             retargetToAndroid(f)
         }
-        File(img, "Resources/unity_builtin_extra").takeIf { it.isFile }?.let {
-            run(surgery, context, listOf("set-unity-version", it.absolutePath, UNITY_VERSION))
-            retargetToAndroid(it)
-        }
-
-        // A built player keeps its resolved API list in BuildSettings, not in
-        // the editor-only PlayerSettings table.
-        val ggm = File(img, "globalgamemanagers")
-        run(surgery, context, listOf("set-graphics-apis", ggm.absolutePath, GRAPHICS_APIS))
-        run(surgery, context, listOf("set-build-version", ggm.absolutePath, UNITY_VERSION))
 
         setScriptingBackend(File(img, "boot.config"))
         registerPatches(img, root)

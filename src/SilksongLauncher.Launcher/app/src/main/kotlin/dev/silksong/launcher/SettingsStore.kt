@@ -150,18 +150,27 @@ class SettingsStore(context: Context) {
     fun exportForGame(context: Context) {
         val dir = context.getExternalFilesDir(null) ?: return
         val existing = File(dir, "game-settings.txt")
-        val existingPerfLog = runCatching {
+        val preserveKeys = setOf(KEY_PERF_LOG, "render_short_side", "target_fps", "debug_probes")
+        val preserved = runCatching {
             existing.takeIf { it.isFile }?.readLines()
-                ?.firstOrNull { it.startsWith("$KEY_PERF_LOG=") }
-                ?.substringAfter('=')?.trim()
-        }.getOrNull()
+                ?.mapNotNull { line ->
+                    val idx = line.indexOf('=')
+                    if (idx <= 0) null
+                    else {
+                        val k = line.substring(0, idx).trim()
+                        val v = line.substring(idx + 1).trim()
+                        if (k in preserveKeys) k to v else null
+                    }
+                }
+                ?.toMap()
+        }.getOrNull().orEmpty()
         val text = buildString {
             val perf = perfOverlayMode
             append(KEY_PERF_OVERLAY).append('=').append(perf != PerfOverlayMode.OFF).append('\n')
             append(KEY_PERF_OVERLAY_MODE).append('=')
                 .append(if (perf == PerfOverlayMode.MINIMAL) MODE_MINIMAL else MODE_DETAILED).append('\n')
-            if (existingPerfLog != null) {
-                append(KEY_PERF_LOG).append('=').append(existingPerfLog).append('\n')
+            for ((k, v) in preserved) {
+                append(k).append('=').append(v).append('\n')
             }
             append(KEY_SKIP_INTRO).append('=').append(skipIntro).append('\n')
             append(KEY_DUAL_SCREEN).append('=').append(dualScreen).append('\n')

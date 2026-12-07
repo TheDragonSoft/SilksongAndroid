@@ -42,6 +42,9 @@ public class ShaderWarmup : MonoBehaviour
         Debug.Log("[ShaderWarmup] registered");
     }
 
+    static readonly System.Collections.Generic.HashSet<string> _warmedScenes =
+        new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
+
     void OnEnable() => SceneManager.sceneLoaded += OnSceneLoaded;
     void OnDisable() => SceneManager.sceneLoaded -= OnSceneLoaded;
 
@@ -49,6 +52,7 @@ public class ShaderWarmup : MonoBehaviour
     {
         if (SilksongPatches.Settings.GetBool("perf_log", false))
             Debug.Log($"[BENCH] scene_loaded={s.name} t_ms={(long)(Time.realtimeSinceStartup * 1000f)}");
+        if (!_warmedScenes.Add(s.name)) return;
         StartCoroutine(WarmAfterFrame(s.name));
     }
 
