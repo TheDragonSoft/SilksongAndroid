@@ -164,14 +164,14 @@ def generate_dashboard(db_path: Path = DB_PATH, out_html: Path = DEFAULT_HTML) -
 
   <section class="card">
     <div class="card-head">
-      <h2>3. Full-Resolution 1920×1200 @ 90 Hz Runtime — Before &amp; After Each Visual/Perf Preset</h2>
+      <h2>3. Real Gameplay &amp; Menu Runtime — Before &amp; After Each Optimization</h2>
       <div class="controls" id="sceneTabs"></div>
     </div>
     <p class="desc" id="runtimeDesc"></p>
-    <div class="legend">
-      <span><i class="leg-dot" style="background:var(--c-2)"></i>Steady FPS (target 90.0)</span>
-      <span><i class="leg-dot" style="background:var(--c-3)"></i>% Frames at 90 Hz Cap</span>
-      <span><i class="leg-dot" style="background:var(--c-4)"></i>p99 Frame Time (ms · lower = smoother)</span>
+    <div class="legend" id="runtimeLegend">
+      <span><i class="leg-dot" style="background:var(--c-2)"></i>Median / Steady FPS (target 90.0)</span>
+      <span><i class="leg-dot" style="background:var(--c-3)"></i>Peak FPS / % at 90 Hz Cap</span>
+      <span><i class="leg-dot" style="background:var(--c-4)"></i>Avg / p99 Frame Time (ms · lower = smoother)</span>
     </div>
     <div id="runtimeChart"></div>
   </section>
@@ -241,14 +241,14 @@ const kpis = [
     sub: 'New umbrella PCH (2m 07s @ J=4 · 1m 39s @ J=8)',
   }},
   {{
-    label: 'Full-Res 1920×1200 FPS',
-    before: '78.8 FPS', after: '89.6 FPS', badge: '99.9% @ 90 Hz',
-    sub: 'Menu_Title locked 90 Hz (min 87.8 · p50 11.13ms)',
+    label: 'Citadel Gameplay (Hang_01)',
+    before: '32.8 FPS', after: '75.8 FPS', badge: '+131% · 2.31×',
+    sub: '100% Native 1920×1200 HUD · p50 11.14ms · Peak 77.0 FPS',
   }},
   {{
-    label: 'Frame Stability (p99)',
-    before: '24.21 ms', after: '13.23 ms', badge: '-45.4% p99',
-    sub: 'Heavy blur scene: 61.5 → 88.7 FPS (GPU 97%→47%)',
+    label: 'Menu / Heavy Blur @ 90 Hz',
+    before: '78.8 FPS', after: '89.6 FPS', badge: '99.9% @ 90 Hz',
+    sub: 'p99 24.21→13.23ms · Heavy blur 61.5→88.7 FPS (-75% mA)',
   }},
   {{
     label: 'Binary & Cold Launch',
@@ -331,10 +331,24 @@ document.getElementById('kpiGrid').innerHTML = kpis.map(k => `
   document.getElementById('portChangeChart').innerHTML = svg;
 }}
 
-// ── Chart 3: Full-Res 1920×1200 @ 90 Hz Runtime Waterfall ───────────────────
+// ── Chart 3: Real Gameplay & Menu Runtime Waterfall ─────────────────────────
 const RUNTIME_SCENES = {{
+  citadel: {{
+    label: 'Live Gameplay: Hang_01 (Citadel)',
+    desc: 'Real live gameplay in The Citadel (Hang_01, 155–162 draw calls) on Galaxy Tab A9+ (Adreno 619 @ 840 MHz). Combines 1/4-res DarknessCamera (480×300), 240p LightBlurredBackground (384×240), Mobile shaders, and Team Cherry\'s CameraRenderScaled so HUD/masks/text stay 100% native 1920×1200.',
+    isGameplay: true,
+    rows: [
+      {{ name: 'Before (1200p Baseline)',          fps: 32.8, peak: 33.2, ms: 30.7, p50: 33.41, gpu: 'World 1920×1200 · HUD 1200p' }},
+      {{ name: '100% Native + Lossless GPU Passes',fps: 33.2, peak: 33.9, ms: 30.4, p50: 33.41, gpu: 'Dark 480×300 · Blur 384×240' }},
+      {{ name: '100% Native + Boss Clarity',       fps: 35.5, peak: 35.9, ms: 28.6, p50: 33.40, gpu: 'BlurCam Off · Bloom Off (+7%)' }},
+      {{ name: '85% World / 100% Native HUD (HQ)', fps: 44.9, peak: 45.9, ms: 23.2, p50: 22.27, gpu: 'World 1632×1016 · Full Blur/Glow' }},
+      {{ name: '75% World / 100% Native HUD (HQ)', fps: 53.3, peak: 54.9, ms: 19.5, p50: 22.27, gpu: 'World 1440×896 · Full Blur/Glow' }},
+      {{ name: 'Dynamic 90 FPS + Vibrant (HQ)',    fps: 71.8, peak: 72.8, ms: 14.4, p50: 11.14, gpu: 'World 1112×696 · HUD 1200p (2.19×)', win: true }},
+      {{ name: 'Dynamic 90 FPS + Boss Clarity',    fps: 75.8, peak: 77.0, ms: 14.3, p50: 11.14, gpu: 'World 1112×696 · HUD 1200p (2.31×)', win: true }},
+    ],
+  }},
   menu: {{
-    label: 'Menu_Title (1920×1200 @ 90 Hz)',
+    label: 'Menu_Title (1920×1200)',
     desc: 'Apples-to-apples Menu_Title steady state at full native 1920×1200 on Adreno 619: Stock 2.2.0 drops to 78.8 FPS (86.2% at cap); Boss Clarity Max 90 FPS locks 89.6 FPS (99.9% at cap, p99 13.23 ms).',
     rows: [
       {{ name: 'Stock 2.2.0 (Full FX + DP)',      fps: 78.75, cap: 86.2, p99: 24.21, gpu: '97% @ 810MHz' }},
@@ -346,7 +360,7 @@ const RUNTIME_SCENES = {{
     ],
   }},
   premenu: {{
-    label: 'Heavy Blur Scene (Pre_Menu_Intro)',
+    label: 'Heavy Blur (Pre_Menu)',
     desc: 'Heavy CameraBlurPlane fullscreen pass at 1920×1200 on Adreno 619: Stock hits 97% GPU @ 820 MHz & drops to 61.5 FPS; Boss Clarity locks 88.7 FPS (99.7% cap) at idle 266 MHz clock (-75% mA).',
     rows: [
       {{ name: 'No Boost (Stock Full FX)',         fps: 61.5, cap: 58.1, p99: 56.87, gpu: '97% @ 820MHz · 327mA' }},
@@ -357,7 +371,7 @@ const RUNTIME_SCENES = {{
   }},
 }};
 
-let activeScene = 'menu';
+let activeScene = 'citadel';
 function renderRuntimeChart() {{
   const sc = RUNTIME_SCENES[activeScene];
   document.getElementById('runtimeDesc').textContent = sc.desc;
@@ -366,9 +380,9 @@ function renderRuntimeChart() {{
   ).join('');
   document.querySelectorAll('#sceneTabs .tab-btn').forEach(b => b.onclick = () => {{ activeScene = b.dataset.sc; renderRuntimeChart(); }});
 
-  const W = 720, rowH = 38, topPad = 8, leftW = 195, rightW = 158, barW = W - leftW - rightW;
+  const W = 720, rowH = 38, topPad = 8, leftW = 205, rightW = 162, barW = W - leftW - rightW;
   const H = topPad + sc.rows.length * rowH + 6;
-  const maxP99 = Math.max(...sc.rows.map(r => r.p99), 30);
+  const maxMs = sc.isGameplay ? 35 : Math.max(...sc.rows.map(r => r.p99), 30);
   let svg = `<svg class="chart" viewBox="0 0 ${{W}} ${{H}}" height="${{H}}">`;
   // 90 FPS reference line
   const x90 = leftW + barW;
@@ -376,19 +390,21 @@ function renderRuntimeChart() {{
   sc.rows.forEach((r, i) => {{
     const y = topPad + i * rowH;
     const wFps = (r.fps / 90.0) * barW;
-    const wCap = (r.cap / 100.0) * barW;
-    const wP99 = (r.p99 / maxP99) * (barW * 0.55);
-    svg += `<text x="${{leftW-8}}" y="${{y+15}}" text-anchor="end" fill="${{r.win?'var(--c-good)':'var(--c-fg)'}}" font-size="10.8" font-weight="${{r.win?700:500}}">${{r.name}}</text>`;
-    svg += `<text x="${{leftW-8}}" y="${{y+27}}" text-anchor="end" fill="var(--c-muted)" font-size="9.5">${{r.gpu}}</text>`;
-    // FPS bar
+    const wBar2 = sc.isGameplay ? (r.peak / 90.0) * barW : (r.cap / 100.0) * barW;
+    const msVal = sc.isGameplay ? r.ms : r.p99;
+    const wMs = (msVal / maxMs) * (barW * 0.55);
+    svg += `<text x="${{leftW-8}}" y="${{y+15}}" text-anchor="end" fill="${{r.win?'var(--c-good)':'var(--c-fg)'}}" font-size="10.6" font-weight="${{r.win?700:500}}">${{r.name}}</text>`;
+    svg += `<text x="${{leftW-8}}" y="${{y+27}}" text-anchor="end" fill="var(--c-muted)" font-size="9.3">${{r.gpu}}</text>`;
     svg += `<rect x="${{leftW}}" y="${{y+3}}" width="${{wFps}}" height="9" rx="2.5" fill="var(--c-2)"/>`;
-    // % at cap bar
-    svg += `<rect x="${{leftW}}" y="${{y+14}}" width="${{wCap}}" height="9" rx="2.5" fill="var(--c-3)"/>`;
-    // p99 bar
-    svg += `<rect x="${{leftW}}" y="${{y+25}}" width="${{wP99}}" height="6" rx="2" fill="var(--c-4)" opacity="0.9"/>`;
-    // Right labels
-    svg += `<text x="${{leftW+barW+8}}" y="${{y+12}}" fill="var(--c-fg)" font-size="10.5" font-weight="700">${{r.fps.toFixed(1)}} FPS <tspan fill="var(--c-good)">(${{r.cap.toFixed(1)}}%)</tspan></text>`;
-    svg += `<text x="${{leftW+barW+8}}" y="${{y+25}}" fill="var(--c-4)" font-size="10">p99: ${{r.p99.toFixed(2)}} ms</text>`;
+    svg += `<rect x="${{leftW}}" y="${{y+14}}" width="${{wBar2}}" height="9" rx="2.5" fill="var(--c-3)"/>`;
+    svg += `<rect x="${{leftW}}" y="${{y+25}}" width="${{wMs}}" height="6" rx="2" fill="var(--c-4)" opacity="0.9"/>`;
+    if (sc.isGameplay) {{
+      svg += `<text x="${{leftW+barW+8}}" y="${{y+12}}" fill="var(--c-fg)" font-size="10.5" font-weight="700">${{r.fps.toFixed(1)}} FPS <tspan fill="var(--c-good)">(peak ${{r.peak.toFixed(1)}})</tspan></text>`;
+      svg += `<text x="${{leftW+barW+8}}" y="${{y+25}}" fill="var(--c-4)" font-size="10">${{r.ms.toFixed(1)}} ms · p50 ${{r.p50.toFixed(1)}}ms</text>`;
+    }} else {{
+      svg += `<text x="${{leftW+barW+8}}" y="${{y+12}}" fill="var(--c-fg)" font-size="10.5" font-weight="700">${{r.fps.toFixed(1)}} FPS <tspan fill="var(--c-good)">(${{r.cap.toFixed(1)}}%)</tspan></text>`;
+      svg += `<text x="${{leftW+barW+8}}" y="${{y+25}}" fill="var(--c-4)" font-size="10">p99: ${{r.p99.toFixed(2)}} ms</text>`;
+    }}
   }});
   svg += `</svg>`;
   document.getElementById('runtimeChart').innerHTML = svg;
