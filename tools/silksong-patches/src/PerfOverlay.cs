@@ -86,8 +86,37 @@ public class PerfOverlay : MonoBehaviour
         s_minimal = minimal;
         var go = new GameObject("__PerfOverlay__");
         DontDestroyOnLoad(go);
-        go.AddComponent<PerfOverlay>();
+        s_instance = go.AddComponent<PerfOverlay>();
         Debug.Log($"[PerfOverlay] enabled (draw={draw} minimal={minimal} log={log})");
+    }
+
+    static PerfOverlay s_instance;
+
+    public static string GetLiveMode()
+    {
+        if (!s_drawOverlay) return "off";
+        return s_minimal ? "minimal" : "detailed";
+    }
+
+    public static void SetLiveMode(string mode)
+    {
+        mode = (mode ?? "off").ToLowerInvariant();
+        bool draw = mode != "off";
+        bool minimal = mode == "minimal";
+        s_drawOverlay = draw;
+        s_minimal = minimal;
+        if (s_instance != null)
+        {
+            s_instance._drawOverlay = draw;
+            s_instance._minimal = minimal;
+            if (!draw) s_instance._displayText = "";
+        }
+        else if (draw)
+        {
+            var go = new GameObject("__PerfOverlay__");
+            DontDestroyOnLoad(go);
+            s_instance = go.AddComponent<PerfOverlay>();
+        }
     }
 
     // Config passed from Bootstrap into the instance. AddComponent calls Awake
@@ -256,6 +285,7 @@ public class PerfOverlay : MonoBehaviour
 
     void Awake()
     {
+        s_instance = this;
         _drawOverlay = s_drawOverlay;
         _logToFile = s_logToFile;
         _minimal = s_minimal;

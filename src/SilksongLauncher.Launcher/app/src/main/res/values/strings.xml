@@ -68,10 +68,11 @@
     <!-- Order matches SettingsStore.WorldScaleMode. -->
     <string-array name="settings_world_scale_modes">
         <item>Dynamic 90 FPS (Sharp HUD)</item>
-        <item>100% Native World</item>
-        <item>85% World / 100% HUD</item>
-        <item>75% World / 100% HUD</item>
+        <item>60% Smooth 75 FPS / 100% HUD</item>
         <item>65% World / 100% HUD</item>
+        <item>75% World / 100% HUD</item>
+        <item>85% World / 100% HUD</item>
+        <item>100% Native World</item>
     </string-array>
     <string name="settings_shader_quality">Shader pipeline</string>
     <string name="settings_shader_quality_subtitle">Mobile Optimized eliminates desktop GrabPass stalls on Adreno/Mali GPUs while keeping depth blur and lighting intact.</string>

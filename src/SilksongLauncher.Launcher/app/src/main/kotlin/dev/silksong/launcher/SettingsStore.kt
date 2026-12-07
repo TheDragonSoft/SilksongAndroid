@@ -58,13 +58,14 @@ class SettingsStore(context: Context) {
 
     enum class WorldScaleMode(val key: String) {
         DYNAMIC("dynamic"),
-        P100("100"),
-        P85("85"),
-        P75("75"),
+        P60("60"),
         P65("65"),
+        P75("75"),
+        P85("85"),
+        P100("100"),
         ;
         companion object {
-            fun fromKey(k: String?): WorldScaleMode = values().firstOrNull { it.key == k } ?: P100
+            fun fromKey(k: String?): WorldScaleMode = values().firstOrNull { it.key == k } ?: DYNAMIC
         }
     }
 
@@ -87,14 +88,14 @@ class SettingsStore(context: Context) {
     enum class BloomQuality(val key: String) {
         FULL("full"), FAST("fast"), OFF("off");
         companion object {
-            fun fromKey(k: String?): BloomQuality = values().firstOrNull { it.key == k } ?: FULL
+            fun fromKey(k: String?): BloomQuality = values().firstOrNull { it.key == k } ?: FAST
         }
     }
 
     enum class FilmGrainMode(val key: String) {
         DEFAULT("default"), CLEAN("clean"), ULTRA_CLEAN("ultra_clean");
         companion object {
-            fun fromKey(k: String?): FilmGrainMode = values().firstOrNull { it.key == k } ?: DEFAULT
+            fun fromKey(k: String?): FilmGrainMode = values().firstOrNull { it.key == k } ?: CLEAN
         }
     }
 
@@ -234,7 +235,7 @@ class SettingsStore(context: Context) {
         set(value) { prefs.edit().putInt(KEY_RENDER_SHORT_SIDE, value.shortSide).apply() }
 
     var worldScale: WorldScaleMode
-        get() = WorldScaleMode.fromKey(prefs.getString(KEY_WORLD_SCALE, WorldScaleMode.P100.key))
+        get() = WorldScaleMode.fromKey(prefs.getString(KEY_WORLD_SCALE, WorldScaleMode.DYNAMIC.key))
         set(value) { prefs.edit().putString(KEY_WORLD_SCALE, value.key).apply() }
 
     var shaderQuality: ShaderQualityMode
@@ -246,11 +247,11 @@ class SettingsStore(context: Context) {
         set(value) { prefs.edit().putString(KEY_BLUR_QUALITY, value.key).apply() }
 
     var bloomQuality: BloomQuality
-        get() = BloomQuality.fromKey(prefs.getString(KEY_BLOOM_QUALITY, BloomQuality.FULL.key))
+        get() = BloomQuality.fromKey(prefs.getString(KEY_BLOOM_QUALITY, BloomQuality.FAST.key))
         set(value) { prefs.edit().putString(KEY_BLOOM_QUALITY, value.key).apply() }
 
     var filmGrain: FilmGrainMode
-        get() = FilmGrainMode.fromKey(prefs.getString(KEY_FILM_GRAIN, FilmGrainMode.DEFAULT.key))
+        get() = FilmGrainMode.fromKey(prefs.getString(KEY_FILM_GRAIN, FilmGrainMode.CLEAN.key))
         set(value) { prefs.edit().putString(KEY_FILM_GRAIN, value.key).apply() }
 
     var particleDensity: ParticleDensity
@@ -265,7 +266,38 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_CRISP_TEXTURES, false)
         set(value) { prefs.edit().putBoolean(KEY_CRISP_TEXTURES, value).apply() }
 
+    fun importInGameOverrides(context: Context) {
+        val dir = context.getExternalFilesDir(null) ?: return
+        val ov = File(dir, "in-game-overrides.txt")
+        if (!ov.isFile) return
+        try {
+            val map = ov.readLines().mapNotNull { line ->
+                val idx = line.indexOf('=')
+                if (idx <= 0) null else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+            }.toMap()
+            map[KEY_WORLD_SCALE]?.let { worldScale = WorldScaleMode.fromKey(it) }
+            map[KEY_VISUAL_MODE]?.let { visualMode = VisualMode.fromKey(it) }
+            map[KEY_BLUR_QUALITY]?.let { blurQuality = BlurQuality.fromKey(it) }
+            map[KEY_BLOOM_QUALITY]?.let { bloomQuality = BloomQuality.fromKey(it) }
+            map[KEY_FILM_GRAIN]?.let { filmGrain = FilmGrainMode.fromKey(it) }
+            val po = map[KEY_PERF_OVERLAY]?.equals("true", ignoreCase = true)
+            val pm = map[KEY_PERF_OVERLAY_MODE]
+            if (po != null) {
+                perfOverlayMode = when {
+                    !po -> PerfOverlayMode.OFF
+                    pm == MODE_MINIMAL -> PerfOverlayMode.MINIMAL
+                    else -> PerfOverlayMode.DETAILED
+                }
+            }
+            ov.delete()
+            LauncherLog.log("imported in-game video settings overrides into launcher prefs")
+        } catch (t: Throwable) {
+            LauncherLog.log("could not import in-game overrides", t)
+        }
+    }
+
     fun exportForGame(context: Context) {
+        importInGameOverrides(context)
         val dir = context.getExternalFilesDir(null) ?: return
         val existing = File(dir, "game-settings.txt")
         val preserveKeys = setOf(KEY_PERF_LOG, "debug_probes")
