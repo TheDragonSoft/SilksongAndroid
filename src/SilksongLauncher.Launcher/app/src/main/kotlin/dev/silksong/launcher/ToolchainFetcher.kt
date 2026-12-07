@@ -65,7 +65,22 @@ object ToolchainFetcher {
     // ── Termux ─────────────────────────────────────────────────────────────
 
     private const val TERMUX_REPO = "https://packages.termux.dev/apt/termux-main"
-    private const val TERMUX_INDEX = "$TERMUX_REPO/dists/stable/main/binary-aarch64/Packages.gz"
+
+    private fun termuxIndexUrl(arch: String): String =
+        "$TERMUX_REPO/dists/stable/main/binary-$arch/Packages.gz"
+
+    /**
+     * Native Termux architecture for running the compiler itself.
+     *
+     * Real Android phones are aarch64 and run aarch64 clang natively. x86_64
+     * Android emulators translate aarch64 binaries through libndk_translation,
+     * whose binfmt_misc runner does not forward LD_LIBRARY_PATH to the guest
+     * linker -- breaking clang before main(). Fetching native x86_64 clang on
+     * x86_64 hosts avoids the translator completely while still cross-compiling
+     * --target=aarch64-linux-android33 into an arm64-v8a libil2cpp.so.
+     */
+    private fun hostTermuxArch(): String =
+        if ("x86_64" in android.os.Build.SUPPORTED_ABIS) "x86_64" else "aarch64"
 
     /**
      * Termux builds everything for its own install path, so that is what the
@@ -148,10 +163,23 @@ object ToolchainFetcher {
     fun fetch(root: File): Flow<Progress> = channelFlow {
         root.mkdirs()
 
+        val hostArch = hostTermuxArch()
+        val archStamp = File(root, "arch")
+        val prevArch = archStamp.takeIf { it.isFile }?.readText()?.trim()
+        if (prevArch != hostArch) {
+            if (File(root, "usr").exists() || File(root, "staged").exists()) {
+                LauncherLog.log("toolchain: switching host compiler arch ${prevArch ?: "unset"} -> $hostArch")
+                File(root, "usr").deleteRecursively()
+                File(root, "staged").deleteRecursively()
+                File(root, "verified").delete()
+            }
+            archStamp.writeText(hostArch)
+        }
+
         val index: Map<String, Package>
         if (TERMUX_PACKAGES.any { !staged(root, it) }) {
-            send(Progress("Compiler index", -1f, "asking Termux what is current"))
-            index = termuxIndex()
+            send(Progress("Compiler index", -1f, "asking Termux what is current ($hostArch)"))
+            index = termuxIndex(hostArch, TERMUX_PACKAGES.toSet())
         } else {
             index = emptyMap()
         }
@@ -160,14 +188,29 @@ object ToolchainFetcher {
         for ((n, name) in TERMUX_PACKAGES.withIndex()) {
             coroutineContext.ensureActive()
             if (staged(root, name)) continue
-            val pkg = index[name] ?: throw IOException("Termux has no package named $name for aarch64")
-            notes.append(pkg.name).append(' ').append(pkg.version).append('\n')
+            val pkg = index[name] ?: throw IOException("Termux has no package named $name for $hostArch")
+            notes.append(pkg.name).append(' ').append(pkg.version).append(" (").append(hostArch).append(")\n")
             val step = "Compiler (${n + 1}/${TERMUX_PACKAGES.size})"
             send(Progress(step, 0f, pkg.name))
             fetchDeb(root, pkg) { done, total ->
                 trySend(Progress(step, done.toFloat() / total, "${pkg.name} ${mb(done, total)}"))
             }
             markStaged(root, name)
+        }
+
+        // Cross-compiling from an x86_64 host (Android emulator) to aarch64
+        // still needs aarch64 compiler-rt builtins (libclang_rt.builtins-aarch64-android.a)
+        // inside clang's resource dir.
+        if (hostArch != "aarch64" && !staged(root, "libcompiler-rt-aarch64")) {
+            send(Progress("Target runtime", -1f, "aarch64 libcompiler-rt"))
+            val rtIndex = termuxIndex("aarch64", setOf("libcompiler-rt"))
+            val rtPkg = rtIndex["libcompiler-rt"]
+                ?: throw IOException("Termux has no package named libcompiler-rt for aarch64")
+            notes.append(rtPkg.name).append(' ').append(rtPkg.version).append(" (aarch64)\n")
+            fetchDeb(root, rtPkg) { done, total ->
+                trySend(Progress("Target runtime", done.toFloat() / total, "libcompiler-rt ${mb(done, total)}"))
+            }
+            markStaged(root, "libcompiler-rt-aarch64")
         }
 
         if (!File(sysroot(root), "usr/include/stdio.h").isFile) {
@@ -217,8 +260,8 @@ object ToolchainFetcher {
         File(root, "staged/$name").writeText("")
     }
 
-    private fun termuxIndex(): Map<String, Package> {
-        val text = open(TERMUX_INDEX).use { GZIPInputStream(it).readBytes().toString(Charsets.UTF_8) }
+    private fun termuxIndex(arch: String, wanted: Set<String>): Map<String, Package> {
+        val text = open(termuxIndexUrl(arch)).use { GZIPInputStream(it).readBytes().toString(Charsets.UTF_8) }
         val out = HashMap<String, Package>()
         for (stanza in text.split("\n\n")) {
             if (stanza.isBlank()) continue
@@ -232,7 +275,7 @@ object ToolchainFetcher {
                 f[key] = line.substring(i + 1).trim()
             }
             val name = f["Package"] ?: continue
-            if (name !in TERMUX_PACKAGES) continue
+            if (name !in wanted) continue
             val path = f["Filename"] ?: continue
             val sha = f["SHA256"] ?: continue
             // A repository can carry several versions of a package. Later
