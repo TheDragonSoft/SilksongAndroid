@@ -69,7 +69,7 @@ def _set_game_settings(
                 kv[k] = v
 
     content = "\\n".join(f"{k}={v}" for k, v in sorted(kv.items())) + "\\n"
-    adb_shell(serial, f'mkdir -p "{EXT_FILES_DIR}" && printf "{content}" > "{path}"')
+    adb_shell(serial, f'mkdir -p "{EXT_FILES_DIR}" && printf "{content}" > "{path}" && chmod 666 "{path}"')
 
 
 def _parse_meminfo(raw: str) -> dict[str, float]:
