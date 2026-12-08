@@ -110,6 +110,7 @@ public class PerfOverlay : MonoBehaviour
             s_instance._drawOverlay = draw;
             s_instance._minimal = minimal;
             if (!draw) s_instance._displayText = "";
+            s_instance.enabled = draw || s_logToFile;
         }
         else if (draw)
         {

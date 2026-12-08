@@ -49,21 +49,14 @@ public class PerformanceTuner : MonoBehaviour
     static bool _perfLog;
     static int _targetFpsSetting;
 
-    // PlayerPrefs keys for live in-game overrides.
-    const string PP_TIMESTAMP = "SSA_in_game_utc_ticks";
-    const string PP_WORLD_SCALE = "SSA_world_scale";
-    const string PP_VISUAL_MODE = "SSA_visual_mode";
-    const string PP_BLUR_QUALITY = "SSA_blur_quality";
-    const string PP_BLOOM_QUALITY = "SSA_bloom_quality";
-    const string PP_FILM_GRAIN = "SSA_film_grain";
-    const string PP_PERF_OVERLAY = "SSA_perf_overlay";
+    // Baseline snapshots keyed by "<Id>:<Field>" so persistent DontDestroyOnLoad
+    // components never compound across room transitions.
+    static readonly Dictionary<string, object> _orig = new Dictionary<string, object>();
+    static readonly Dictionary<string, object> _lastWritten = new Dictionary<string, object>();
+    static bool _visualPresetApplied;
 
-    // Baseline snapshots keyed by "<InstanceID>:<Field>" so persistent
-    // DontDestroyOnLoad components NEVER compound across room transitions!
-    static readonly Dictionary<string, float> _origFloats = new Dictionary<string, float>();
-    static readonly Dictionary<string, Color> _origColors = new Dictionary<string, Color>();
-    static readonly Dictionary<string, int> _origInts = new Dictionary<string, int>();
-    static readonly Dictionary<string, bool> _origBools = new Dictionary<string, bool>();
+    internal const BindingFlags BF_INST = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+    internal const BindingFlags BF_STAT = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
 
     // Cached reflection handles (resolved once).
     static bool _typesResolved;
@@ -99,7 +92,6 @@ public class PerformanceTuner : MonoBehaviour
     static Type _tColorCorrectionCurves;
     static Type _tBrightnessEffect;
     static Type _tCameraShakeManager;
-    static Type _tUIManager;
 
     public static string WorldScaleMode => _worldScaleMode;
     public static string VisualMode => _visualMode;
@@ -152,36 +144,34 @@ public class PerformanceTuner : MonoBehaviour
     {
         try
         {
-            string tickStr = PlayerPrefs.GetString(PP_TIMESTAMP, "");
-            if (string.IsNullOrEmpty(tickStr) || !long.TryParse(tickStr, out long inGameTicks))
-                return;
+            string dir = Application.persistentDataPath;
+            string ov = Path.Combine(dir, "in-game-overrides.txt");
+            if (!File.Exists(ov)) return;
+            string gs = Path.Combine(dir, "game-settings.txt");
+            if (File.Exists(gs) && File.GetLastWriteTimeUtc(ov) <= File.GetLastWriteTimeUtc(gs)) return;
 
-            long fileTicks = 0;
-            try
+            bool? po = null;
+            string pm = null;
+            foreach (var raw in File.ReadAllLines(ov))
             {
-                string p = Path.Combine(Application.persistentDataPath, "game-settings.txt");
-                if (File.Exists(p))
-                    fileTicks = File.GetLastWriteTimeUtc(p).Ticks;
+                int idx = raw.IndexOf('=');
+                if (idx <= 0) continue;
+                string k = raw.Substring(0, idx).Trim();
+                string v = raw.Substring(idx + 1).Trim().ToLowerInvariant();
+                switch (k)
+                {
+                    case "world_scale": _worldScaleMode = v; break;
+                    case "visual_mode": _visualMode = v; break;
+                    case "blur_quality": _blurQuality = v; break;
+                    case "bloom_quality": _bloomQuality = v; break;
+                    case "film_grain": _filmGrain = v; break;
+                    case "perf_overlay": po = (v == "true"); break;
+                    case "perf_overlay_mode": pm = v; break;
+                }
             }
-            catch { }
-
-            // Only apply saved in-game overrides if they are newer than game-settings.txt.
-            if (inGameTicks <= fileTicks) return;
-
-            string ws = PlayerPrefs.GetString(PP_WORLD_SCALE, "");
-            string vm = PlayerPrefs.GetString(PP_VISUAL_MODE, "");
-            string bl = PlayerPrefs.GetString(PP_BLUR_QUALITY, "");
-            string bm = PlayerPrefs.GetString(PP_BLOOM_QUALITY, "");
-            string fg = PlayerPrefs.GetString(PP_FILM_GRAIN, "");
-            string po = PlayerPrefs.GetString(PP_PERF_OVERLAY, "");
-
-            if (!string.IsNullOrEmpty(ws)) _worldScaleMode = ws;
-            if (!string.IsNullOrEmpty(vm)) _visualMode = vm;
-            if (!string.IsNullOrEmpty(bl)) _blurQuality = bl;
-            if (!string.IsNullOrEmpty(bm)) _bloomQuality = bm;
-            if (!string.IsNullOrEmpty(fg)) _filmGrain = fg;
-            if (!string.IsNullOrEmpty(po)) PerfOverlay.SetLiveMode(po);
-            Debug.Log("[PerformanceTuner] loaded newer in-game settings from PlayerPrefs");
+            if (po.HasValue)
+                PerfOverlay.SetLiveMode(!po.Value ? "off" : (pm == "minimal" ? "minimal" : "detailed"));
+            Debug.Log("[PerformanceTuner] loaded newer in-game overrides from file");
         }
         catch { }
     }
@@ -194,12 +184,12 @@ public class PerformanceTuner : MonoBehaviour
     {
         if (string.IsNullOrEmpty(key) || value == null) return;
         value = value.ToLowerInvariant();
+        ResolveTypesOnce();
 
         switch (key)
         {
             case "world_scale":
                 _worldScaleMode = value;
-                PlayerPrefs.SetString(PP_WORLD_SCALE, value);
                 if (_instance != null)
                 {
                     _instance._dynInitializedGameplay = false;
@@ -211,56 +201,29 @@ public class PerformanceTuner : MonoBehaviour
 
             case "visual_mode":
                 _visualMode = value;
-                PlayerPrefs.SetString(PP_VISUAL_MODE, value);
-                // Boss Clarity also suggests clean blur/bloom if user picks it, while
-                // individual Blur/Bloom rows remain independently controllable.
-                if (_instance != null)
-                {
-                    ResolveTypesOnce();
-                    TuneVisualMode();
-                }
+                if (_instance != null) TuneVisualMode();
                 break;
 
             case "blur_quality":
                 _blurQuality = value;
-                PlayerPrefs.SetString(PP_BLUR_QUALITY, value);
-                if (_instance != null)
-                {
-                    ResolveTypesOnce();
-                    TuneBlur();
-                }
+                if (_instance != null) TuneBlur();
                 break;
 
             case "bloom_quality":
                 _bloomQuality = value;
-                PlayerPrefs.SetString(PP_BLOOM_QUALITY, value);
-                if (_instance != null)
-                {
-                    ResolveTypesOnce();
-                    TuneBloom();
-                    TuneVisualMode();
-                }
+                if (_instance != null) { TuneBloom(); TuneVisualMode(); }
                 break;
 
             case "film_grain":
                 _filmGrain = value;
-                PlayerPrefs.SetString(PP_FILM_GRAIN, value);
-                if (_instance != null)
-                {
-                    ResolveTypesOnce();
-                    TuneGameSettings();
-                    TuneFilmGrainAndPostFx();
-                }
+                if (_instance != null) { TuneGameSettings(); TuneFilmGrainAndPostFx(); }
                 break;
 
             case "perf_overlay":
-                PlayerPrefs.SetString(PP_PERF_OVERLAY, value);
                 PerfOverlay.SetLiveMode(value);
                 break;
         }
 
-        PlayerPrefs.SetString(PP_TIMESTAMP, DateTime.UtcNow.Ticks.ToString());
-        PlayerPrefs.Save();
         WriteInGameOverridesFile();
         Debug.Log($"[PerformanceTuner] live option {key} -> {value}");
     }
@@ -385,7 +348,7 @@ public class PerformanceTuner : MonoBehaviour
     void UpdateDynamicWorldScale()
     {
         string scene = SceneManager.GetActiveScene().name ?? "";
-        if (scene.IndexOf("Pre_Menu", StringComparison.OrdinalIgnoreCase) >= 0) return;
+        if (scene.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0) return;
 
         float now = Time.unscaledTime;
         float targetFps = GetEffectiveTargetFps();
@@ -486,7 +449,6 @@ public class PerformanceTuner : MonoBehaviour
         _tColorCorrectionCurves = FindType("UnityStandardAssets.ImageEffects.ColorCorrectionCurves");
         _tBrightnessEffect = FindType("BrightnessEffect");
         _tCameraShakeManager = FindType("CameraShakeManager");
-        _tUIManager = FindType("UIManager");
     }
 
     internal static Type FindType(string fullName)
@@ -512,40 +474,25 @@ public class PerformanceTuner : MonoBehaviour
     static int TuneGameSettings()
     {
         if (_tGameManager == null) return 0;
-        object gm = null;
         // Only use UnsafeInstance (never instance, which logs an error before GameManager exists!).
-        var pUnsafe = _tGameManager.GetProperty("UnsafeInstance", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-        if (pUnsafe != null) gm = pUnsafe.GetValue(null);
-        if (gm == null) return 0;
-
-        var fGs = _tGameManager.GetField("gameSettings", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        var pUnsafe = _tGameManager.GetProperty("UnsafeInstance", BF_STAT);
+        object gm = pUnsafe != null ? pUnsafe.GetValue(null) : null;
+        var fGs = gm != null ? _tGameManager.GetField("gameSettings", BF_INST) : null;
         object gs = fGs != null ? fGs.GetValue(gm) : null;
         if (gs == null) return 0;
 
         int n = 0;
-        if (_shaderQuality == "mobile")
+        if (_shaderQuality == "mobile" || _shaderQuality == "high")
         {
-            TrySetIntOrEnum(gs, "shaderQuality", 0);
-            n++;
-        }
-        else if (_shaderQuality == "high")
-        {
-            TrySetIntOrEnum(gs, "shaderQuality", 1);
+            SetField(gs, "shaderQuality", _shaderQuality == "mobile" ? 0 : 1);
             n++;
         }
 
-        if (_filmGrain == "ultra_clean")
-        {
-            TrySetIntOrEnum(gs, "dithering", 0);
-            TrySetBool(gs, "cameraNoise", false);
-            n++;
-        }
-        else if (_filmGrain == "clean")
-        {
-            TrySetBool(gs, "cameraNoise", false);
-            n++;
-        }
-        return n;
+        int origDith = GetOrig(gs, "dithering", ReadField(gs, "dithering", 1));
+        bool origNoise = GetOrig(gs, "cameraNoise", ReadField(gs, "cameraNoise", true));
+        SetField(gs, "dithering", _filmGrain == "ultra_clean" ? 0 : origDith);
+        SetField(gs, "cameraNoise", _filmGrain == "default" ? origNoise : false);
+        return n + 1;
     }
 
     // -------------------------------------------------------------------------
@@ -595,7 +542,7 @@ public class PerformanceTuner : MonoBehaviour
     int ApplyWorldScaleFraction(float frac, string reason)
     {
         if (_tCameraRenderScaled == null) return 0;
-        var resField = _tCameraRenderScaled.GetField("Resolution", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+        var resField = _tCameraRenderScaled.GetField("Resolution", BF_STAT);
         if (resField == null) return 0;
 
         int w = 0, h = 0;
@@ -614,8 +561,8 @@ public class PerformanceTuner : MonoBehaviour
 
         Type tScreenRes = resField.FieldType;
         object boxed = Activator.CreateInstance(tScreenRes);
-        var fW = tScreenRes.GetField("Width", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        var fH = tScreenRes.GetField("Height", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        var fW = tScreenRes.GetField("Width", BF_INST);
+        var fH = tScreenRes.GetField("Height", BF_INST);
         if (fW != null && fH != null)
         {
             fW.SetValue(boxed, w);
@@ -625,29 +572,34 @@ public class PerformanceTuner : MonoBehaviour
 
         var crsObjs = FindSceneObjects(_tCameraRenderScaled);
         int activeApply = 0;
-        var fApplyTo = _tCameraRenderScaled.GetField("applyTo", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        var fApplyTo = _tCameraRenderScaled.GetField("applyTo", BF_INST);
         for (int i = 0; i < crsObjs.Length; i++)
         {
             var mb = crsObjs[i] as MonoBehaviour;
             if (mb == null) continue;
+            var applyObj = fApplyTo != null ? fApplyTo.GetValue(mb) as MonoBehaviour : null;
             if (w > 0 && h > 0)
             {
-                if (!mb.enabled) mb.enabled = true;
-                var applyObj = fApplyTo != null ? fApplyTo.GetValue(mb) as MonoBehaviour : null;
+                GetOrig(mb, "__enabled", mb.enabled);
+                if (!mb.enabled) SetEnabled(mb, true);
                 if (applyObj != null)
                 {
-                    if (!applyObj.enabled) applyObj.enabled = true;
-                    var applyCamField = applyObj.GetType().GetField("camera", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                    GetOrig(applyObj, "__enabled", applyObj.enabled);
+                    if (!applyObj.enabled) SetEnabled(applyObj, true);
+                    var applyCamField = applyObj.GetType().GetField("camera", BF_INST);
                     var applyCam = applyCamField != null ? applyCamField.GetValue(applyObj) as Camera : applyObj.GetComponent<Camera>();
                     if (applyCam != null && applyCam.isActiveAndEnabled) activeApply++;
                 }
             }
+            else
+            {
+                if (_orig.TryGetValue(Key(mb, "__enabled"), out var om) && om is bool ob) SetEnabled(mb, ob);
+                if (applyObj != null && _orig.TryGetValue(Key(applyObj, "__enabled"), out var oa) && oa is bool oab) SetEnabled(applyObj, oab);
+            }
         }
 
         if (_perfLog)
-        {
             Debug.Log($"[BENCH] world_scale reason={reason} frac={frac:F2} target={w}x{h} screen={Screen.width}x{Screen.height} crs={crsObjs.Length} apply_active={activeApply}");
-        }
         return 1;
     }
 
@@ -660,12 +612,12 @@ public class PerformanceTuner : MonoBehaviour
         var objs = FindSceneObjects(_tDarknessCameraEffect);
         if (objs.Length == 0) return 0;
 
-        var fMainCam = _tDarknessCameraEffect.GetField("mainCamera", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        var fCam = _tDarknessCameraEffect.GetField("camera", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        var fCamTex = _tDarknessCameraEffect.GetField("camTex", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        var fCutout = _tDarknessCameraEffect.GetField("_darknessCutoutProp", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-        var fVp = _tDarknessCameraEffect.GetField("_darknessCameraVpProp", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-        var fPreview = _tDarknessCameraEffect.GetField("_previewLerpProp", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+        var fMainCam = _tDarknessCameraEffect.GetField("mainCamera", BF_INST);
+        var fCam = _tDarknessCameraEffect.GetField("camera", BF_INST);
+        var fCamTex = _tDarknessCameraEffect.GetField("camTex", BF_INST);
+        var fCutout = _tDarknessCameraEffect.GetField("_darknessCutoutProp", BF_STAT);
+        var fVp = _tDarknessCameraEffect.GetField("_darknessCameraVpProp", BF_STAT);
+        var fPreview = _tDarknessCameraEffect.GetField("_previewLerpProp", BF_STAT);
 
         if (fMainCam == null || fCutout == null || fVp == null || fPreview == null) return 0;
 
@@ -710,67 +662,49 @@ public class PerformanceTuner : MonoBehaviour
     static int TuneBlur()
     {
         int n = 0;
-        bool disableAll = (_blurQuality == "off");
-        bool reduced = (_blurQuality == "reduced");
+        bool disableAll = (_blurQuality == "off"), reduced = (_blurQuality == "reduced");
 
         if (_tLightBlurredBackground != null)
         {
-            var objs = FindSceneObjects(_tLightBlurredBackground);
-            var mAspect = _tLightBlurredBackground.GetMethod("OnCameraAspectChanged", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            for (int i = 0; i < objs.Length; i++)
+            var mAspect = _tLightBlurredBackground.GetMethod("OnCameraAspectChanged", BF_INST);
+            foreach (MonoBehaviour mb in FindSceneObjects(_tLightBlurredBackground))
             {
-                var mb = objs[i] as MonoBehaviour;
                 if (mb == null) continue;
-                int origH = GetOrSaveInt(mb, "renderTextureHeight", 540);
-                int origPasses = GetOrSaveInt(mb, "passGroupCount", 2);
+                int curH = ReadField(mb, "renderTextureHeight", 540);
+                int origH = GetOrig(mb, "renderTextureHeight", curH);
+                int origPasses = GetOrig(mb, "passGroupCount", ReadField(mb, "passGroupCount", 2));
+                if (disableAll) { if (mb.enabled) { SetEnabled(mb, false); n++; } continue; }
 
-                if (disableAll)
+                int wantH = reduced ? Mathf.Min(origH > 0 ? origH : 240, 240) : (origH > 0 ? origH : 540);
+                int wantPasses = reduced ? 1 : Mathf.Max(1, origPasses);
+                SetProp(mb, "PassGroupCount", wantPasses);
+                SetField(mb, "passGroupCount", wantPasses);
+                if (!mb.enabled) SetEnabled(mb, true);
+                if (curH != wantH)
                 {
-                    if (mb.enabled) { mb.enabled = false; n++; }
+                    SetProp(mb, "RenderTextureHeight", wantH);
+                    SetField(mb, "renderTextureHeight", wantH);
+                    if (mAspect != null && Screen.height > 0)
+                        try { mAspect.Invoke(mb, new object[] { (float)Screen.width / Screen.height }); } catch { }
                 }
-                else
-                {
-                    int wantH = reduced ? Mathf.Min(origH > 0 ? origH : 240, 240) : (origH > 0 ? origH : 540);
-                    int wantPasses = reduced ? 1 : Mathf.Max(1, origPasses);
-                    TrySetProperty(mb, "PassGroupCount", wantPasses);
-                    TrySetIntOrEnum(mb, "passGroupCount", wantPasses);
-
-                    var fH = _tLightBlurredBackground.GetField("renderTextureHeight", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                    int curH = (fH != null && fH.FieldType == typeof(int)) ? (int)fH.GetValue(mb) : 0;
-                    if (!mb.enabled) mb.enabled = true;
-                    if (curH != wantH)
-                    {
-                        TrySetProperty(mb, "RenderTextureHeight", wantH);
-                        TrySetIntOrEnum(mb, "renderTextureHeight", wantH);
-                        if (mAspect != null && Screen.height > 0)
-                        {
-                            float aspect = (float)Screen.width / Screen.height;
-                            try { mAspect.Invoke(mb, new object[] { aspect }); } catch { }
-                        }
-                    }
-                    n++;
-                }
+                n++;
             }
         }
 
         if (_tCameraBlurPlane != null)
         {
-            var objs = FindSceneObjects(_tCameraBlurPlane);
-            for (int i = 0; i < objs.Length; i++)
+            foreach (MonoBehaviour mb in FindSceneObjects(_tCameraBlurPlane))
             {
-                var mb = objs[i] as MonoBehaviour;
                 if (mb == null) continue;
-                bool origEn = GetOrSaveBool(mb, "__enabled", mb.enabled);
-                float origSp = GetOrSaveFloatPropOrField(mb, "Spacing");
-                if (disableAll)
+                bool origEn = GetOrig(mb, "__enabled", mb.enabled);
+                float origSp = GetOrig(mb, "Spacing", ReadFloatPropOrField(mb, "Spacing"));
+                SetEnabled(mb, !disableAll && origEn);
+                if (!disableAll && !float.IsNaN(origSp))
                 {
-                    mb.enabled = false;
-                }
-                else
-                {
-                    mb.enabled = origEn;
-                    if (!float.IsNaN(origSp))
-                        TrySetFloatPropOrField(mb, "Spacing", reduced ? origSp * 0.5f : origSp);
+                    float v = reduced ? origSp * 0.5f : origSp;
+                    SetField(mb, "Spacing", v);
+                    SetProp(mb, "Spacing", v);
+                    _lastWritten[Key(mb, "Spacing")] = v;
                 }
                 n++;
             }
@@ -778,47 +712,29 @@ public class PerformanceTuner : MonoBehaviour
 
         if (_tBlurPlane != null)
         {
-            var setVis = _tBlurPlane.GetMethod("SetPlaneVisibility", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            var objs = FindSceneObjects(_tBlurPlane);
-            for (int i = 0; i < objs.Length; i++)
+            var setVis = _tBlurPlane.GetMethod("SetPlaneVisibility", BF_INST);
+            foreach (MonoBehaviour mb in FindSceneObjects(_tBlurPlane))
             {
-                var mb = objs[i] as MonoBehaviour;
                 if (mb == null) continue;
                 var mr = mb.GetComponent<MeshRenderer>();
-                bool origVis = GetOrSaveBool(mb, "__mr_enabled", mr != null && mr.enabled);
-                if (disableAll)
-                {
-                    if (setVis != null) try { setVis.Invoke(mb, new object[] { false }); } catch { }
-                    if (mr != null) mr.enabled = false;
-                }
-                else
-                {
-                    if (setVis != null) try { setVis.Invoke(mb, new object[] { origVis }); } catch { }
-                    if (mr != null) mr.enabled = origVis;
-                }
+                bool origVis = GetOrig(mb, "__mr_enabled", mr != null && mr.enabled);
+                bool vis = !disableAll && origVis;
+                if (setVis != null) try { setVis.Invoke(mb, new object[] { vis }); } catch { }
+                if (mr != null) mr.enabled = vis;
+                _lastWritten[Key(mb, "__mr_enabled")] = vis;
                 n++;
             }
         }
 
         if (_tBlurManager != null)
         {
-            var objs = FindSceneObjects(_tBlurManager);
-            for (int i = 0; i < objs.Length; i++)
+            foreach (MonoBehaviour mb in FindSceneObjects(_tBlurManager))
             {
-                var mb = objs[i] as MonoBehaviour;
                 if (mb == null) continue;
-                bool origEn = GetOrSaveBool(mb, "__enabled", mb.enabled);
-                int origBase = GetOrSaveInt(mb, "baseHeight", 540);
-                if (disableAll)
-                {
-                    mb.enabled = false;
-                }
-                else
-                {
-                    mb.enabled = origEn;
-                    int wantBase = reduced ? Mathf.Min(origBase > 0 ? origBase : 240, 240) : origBase;
-                    TrySetIntOrEnum(mb, "baseHeight", wantBase);
-                }
+                bool origEn = GetOrig(mb, "__enabled", mb.enabled);
+                int origBase = GetOrig(mb, "baseHeight", ReadField(mb, "baseHeight", 540));
+                SetEnabled(mb, !disableAll && origEn);
+                if (!disableAll) SetField(mb, "baseHeight", reduced ? Mathf.Min(origBase > 0 ? origBase : 240, 240) : origBase);
                 n++;
             }
         }
@@ -828,9 +744,8 @@ public class PerformanceTuner : MonoBehaviour
     static int TuneGrabPassBatcher()
     {
         if (!_perfBoost || _blurQuality == "full" || _tGrabPassBatcher == null) return 0;
-        var fBatches = _tGrabPassBatcher.GetField("_activeBatches", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-        if (fBatches == null) return 0;
-        var dict = fBatches.GetValue(null) as IDictionary;
+        var fBatches = _tGrabPassBatcher.GetField("_activeBatches", BF_STAT);
+        var dict = fBatches != null ? fBatches.GetValue(null) as IDictionary : null;
         if (dict == null || dict.Count == 0) return 0;
 
         int n = 0;
@@ -838,13 +753,9 @@ public class PerformanceTuner : MonoBehaviour
         {
             object batch = entry.Value;
             if (batch == null) continue;
-            var fGo = batch.GetType().GetField("BatchRenderer", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            var fGo = batch.GetType().GetField("BatchRenderer", BF_INST);
             var go = fGo != null ? fGo.GetValue(batch) as GameObject : null;
-            if (go != null && go.activeSelf)
-            {
-                go.SetActive(false);
-                n++;
-            }
+            if (go != null && go.activeSelf) { go.SetActive(false); n++; }
         }
         return n;
     }
@@ -856,32 +767,19 @@ public class PerformanceTuner : MonoBehaviour
     {
         if (_tBloomOptimized == null) return 0;
         int n = 0;
-        var objs = FindSceneObjects(_tBloomOptimized);
-        for (int i = 0; i < objs.Length; i++)
+        foreach (MonoBehaviour mb in FindSceneObjects(_tBloomOptimized))
         {
-            var mb = objs[i] as MonoBehaviour;
             if (mb == null) continue;
-            bool origEn = GetOrSaveBool(mb, "__enabled", mb.enabled);
-            int origRes = GetOrSaveInt(mb, "resolution", 1);
-            int origIter = GetOrSaveInt(mb, "blurIterations", 2);
-
-            if (_bloomQuality == "off")
+            bool origEn = GetOrig(mb, "__enabled", mb.enabled);
+            int origRes = GetOrig(mb, "resolution", ReadField(mb, "resolution", 1));
+            int origIter = GetOrig(mb, "blurIterations", ReadField(mb, "blurIterations", 2));
+            SetEnabled(mb, _bloomQuality != "off" && origEn);
+            if (_bloomQuality != "off")
             {
-                mb.enabled = false;
-            }
-            else if (_bloomQuality == "fast")
-            {
-                mb.enabled = origEn;
-                TrySetIntOrEnum(mb, "resolution", 0);
-                TrySetIntOrEnum(mb, "blurIterations", 1);
-                TrySetProperty(mb, "BlurIterations", 1);
-            }
-            else // "full"
-            {
-                mb.enabled = origEn;
-                TrySetIntOrEnum(mb, "resolution", origRes);
-                TrySetIntOrEnum(mb, "blurIterations", origIter);
-                TrySetProperty(mb, "BlurIterations", origIter);
+                int iter = _bloomQuality == "fast" ? 1 : origIter;
+                SetField(mb, "resolution", _bloomQuality == "fast" ? 0 : origRes);
+                SetField(mb, "blurIterations", iter);
+                SetProp(mb, "BlurIterations", iter);
             }
             n++;
         }
@@ -894,49 +792,26 @@ public class PerformanceTuner : MonoBehaviour
     static int TuneFilmGrainAndPostFx()
     {
         int n = 0;
-        bool clean = (_filmGrain == "clean" || _filmGrain == "ultra_clean");
-        bool ultra = (_filmGrain == "ultra_clean");
+        bool clean = (_filmGrain == "clean" || _filmGrain == "ultra_clean"), ultra = (_filmGrain == "ultra_clean");
 
         if (_tFastNoise != null)
-        {
-            var objs = FindSceneObjects(_tFastNoise);
-            for (int i = 0; i < objs.Length; i++)
-            {
-                var mb = objs[i] as MonoBehaviour;
-                if (mb == null) continue;
-                bool origEn = GetOrSaveBool(mb, "__enabled", mb.enabled);
-                mb.enabled = clean ? false : origEn;
-                n++;
-            }
-        }
+            foreach (MonoBehaviour mb in FindSceneObjects(_tFastNoise))
+                if (mb != null) { SetEnabled(mb, !clean && GetOrig(mb, "__enabled", mb.enabled)); n++; }
 
         if (_tDebandEffect != null)
-        {
-            var objs = FindSceneObjects(_tDebandEffect);
-            for (int i = 0; i < objs.Length; i++)
-            {
-                var mb = objs[i] as MonoBehaviour;
-                if (mb == null) continue;
-                bool origEn = GetOrSaveBool(mb, "__enabled", mb.enabled);
-                mb.enabled = ultra ? false : origEn;
-                n++;
-            }
-        }
+            foreach (MonoBehaviour mb in FindSceneObjects(_tDebandEffect))
+                if (mb != null) { SetEnabled(mb, !ultra && GetOrig(mb, "__enabled", mb.enabled)); n++; }
 
         if (_tVignetteCA != null)
-        {
-            var objs = FindSceneObjects(_tVignetteCA);
-            for (int i = 0; i < objs.Length; i++)
+            foreach (MonoBehaviour mb in FindSceneObjects(_tVignetteCA))
             {
-                var mb = objs[i] as MonoBehaviour;
                 if (mb == null) continue;
-                float origCa = GetOrSaveFloat(mb, "chromaticAberration", 0f);
-                float origBl = GetOrSaveFloat(mb, "blur", 0f);
-                TrySetFloat(mb, "chromaticAberration", ultra ? 0f : origCa);
-                TrySetFloat(mb, "blur", ultra ? 0f : origBl);
+                float origCa = GetOrig(mb, "chromaticAberration", ReadField(mb, "chromaticAberration", 0f));
+                float origBl = GetOrig(mb, "blur", ReadField(mb, "blur", 0f));
+                SetField(mb, "chromaticAberration", ultra ? 0f : origCa);
+                SetField(mb, "blur", ultra ? 0f : origBl);
                 n++;
             }
-        }
         return n;
     }
 
@@ -945,17 +820,16 @@ public class PerformanceTuner : MonoBehaviour
         if (_particleDensity >= 100) return 0;
         int n = 0;
         float factor = _particleDensity / 100f;
-        var systems = UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-        for (int i = 0; i < systems.Length; i++)
+        foreach (var ps in UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
-            var ps = systems[i];
             if (ps == null) continue;
             var main = ps.main;
-            int origMax = GetOrSaveInt(ps, "__maxParticles", main.maxParticles);
+            int origMax = GetOrig(ps, "__maxParticles", main.maxParticles);
             int scaledMax = Mathf.Max(2, Mathf.RoundToInt(origMax * factor));
             if (scaledMax != main.maxParticles)
             {
                 main.maxParticles = scaledMax;
+                _lastWritten[Key(ps, "__maxParticles")] = scaledMax;
                 n++;
             }
         }
@@ -963,77 +837,44 @@ public class PerformanceTuner : MonoBehaviour
     }
 
     // -------------------------------------------------------------------------
-    // 7. Visual Presets — 100% IDEMPOTENT (Computes from Original Snapshot!)
-    //    Fixes the dark/oversaturated compounding bug across room transitions!
+    // 7. Visual Presets — 100% IDEMPOTENT (Tracks room/user changes via _lastWritten!)
     // -------------------------------------------------------------------------
     static int TuneVisualMode()
     {
+        if (_visualMode == "classic" && !_visualPresetApplied) return 0;
         int n = 0;
-
-        float satMult = 1.0f;
-        float satOverride = -1f;
-        float brightAdd = 0f;
-        float contrastMult = 1.0f;
-        float bloomBoost = 1.0f;
+        float satMult = 1f, satOverride = -1f, brightAdd = 0f, contrastMult = 1f, bloomBoost = 1f, shakeMult = 1f;
         bool warmGold = false;
-        float shakeMult = 1.0f;
 
         switch (_visualMode)
         {
-            case "vibrant":
-                // Clean, bright saturation lift — never crushes darks!
-                satMult = 1.15f;
-                brightAdd = 0.02f;
-                contrastMult = 1.00f;
-                break;
-            case "boss_clarity":
-                satMult = 1.05f;
-                brightAdd = 0.04f;
-                contrastMult = 1.00f;
-                shakeMult = 0.45f;
-                break;
-            case "noir":
-                satOverride = 0.14f;
-                brightAdd = 0.03f;
-                contrastMult = 1.06f;
-                bloomBoost = 1.12f;
-                break;
-            case "golden":
-                satMult = 1.12f;
-                brightAdd = 0.02f;
-                contrastMult = 1.00f;
-                bloomBoost = 1.12f;
-                warmGold = true;
-                break;
-            default: // "classic" — restores exact original vanilla values!
-                break;
+            case "vibrant":      satMult = 1.15f; brightAdd = 0.02f; break;
+            case "boss_clarity": satMult = 1.05f; brightAdd = 0.04f; shakeMult = 0.45f; break;
+            case "noir":         satOverride = 0.14f; brightAdd = 0.03f; contrastMult = 1.06f; bloomBoost = 1.12f; break;
+            case "golden":       satMult = 1.12f; brightAdd = 0.02f; bloomBoost = 1.12f; warmGold = true; break;
         }
 
         if (_tColorCurvesManager != null)
         {
-            var objs = FindSceneObjects(_tColorCurvesManager);
-            var updateScript = _tColorCurvesManager.GetMethod("UpdateScript", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            for (int i = 0; i < objs.Length; i++)
+            var updateScript = _tColorCurvesManager.GetMethod("UpdateScript", BF_INST);
+            Color goldAmb = warmGold ? new Color(1.06f, 0.98f, 0.86f, 1f) : Color.white;
+            Color goldHero = warmGold ? new Color(1.08f, 0.98f, 0.84f, 1f) : Color.white;
+            foreach (MonoBehaviour mb in FindSceneObjects(_tColorCurvesManager))
             {
-                var mb = objs[i] as MonoBehaviour;
                 if (mb == null) continue;
-                float oSatA = GetOrSaveFloat(mb, "SaturationA", 1f);
-                float oSatB = GetOrSaveFloat(mb, "SaturationB", 1f);
-                Color oAmbA = GetOrSaveColor(mb, "AmbientColorA", Color.white);
-                Color oAmbB = GetOrSaveColor(mb, "AmbientColorB", Color.white);
-                Color oHeroA = GetOrSaveColor(mb, "HeroLightColorA", Color.white);
-                Color oHeroB = GetOrSaveColor(mb, "HeroLightColorB", Color.white);
+                float oSatA = GetOrig(mb, "SaturationA", ReadField(mb, "SaturationA", 1f));
+                float oSatB = GetOrig(mb, "SaturationB", ReadField(mb, "SaturationB", 1f));
+                Color oAmbA = GetOrig(mb, "AmbientColorA", ReadField(mb, "AmbientColorA", Color.white));
+                Color oAmbB = GetOrig(mb, "AmbientColorB", ReadField(mb, "AmbientColorB", Color.white));
+                Color oHeroA = GetOrig(mb, "HeroLightColorA", ReadField(mb, "HeroLightColorA", Color.white));
+                Color oHeroB = GetOrig(mb, "HeroLightColorB", ReadField(mb, "HeroLightColorB", Color.white));
 
-                TrySetFloat(mb, "SaturationA", satOverride >= 0f ? satOverride : oSatA * satMult);
-                TrySetFloat(mb, "SaturationB", satOverride >= 0f ? satOverride : oSatB * satMult);
-
-                Color goldAmb = warmGold ? new Color(1.06f, 0.98f, 0.86f, 1f) : Color.white;
-                Color goldHero = warmGold ? new Color(1.08f, 0.98f, 0.84f, 1f) : Color.white;
-                TrySetColor(mb, "AmbientColorA", Tint(oAmbA, goldAmb));
-                TrySetColor(mb, "AmbientColorB", Tint(oAmbB, goldAmb));
-                TrySetColor(mb, "HeroLightColorA", Tint(oHeroA, goldHero));
-                TrySetColor(mb, "HeroLightColorB", Tint(oHeroB, goldHero));
-
+                SetField(mb, "SaturationA", satOverride >= 0f ? satOverride : oSatA * satMult);
+                SetField(mb, "SaturationB", satOverride >= 0f ? satOverride : oSatB * satMult);
+                SetField(mb, "AmbientColorA", Tint(oAmbA, goldAmb));
+                SetField(mb, "AmbientColorB", Tint(oAmbB, goldAmb));
+                SetField(mb, "HeroLightColorA", Tint(oHeroA, goldHero));
+                SetField(mb, "HeroLightColorB", Tint(oHeroB, goldHero));
                 if (updateScript != null) try { updateScript.Invoke(mb, null); } catch { }
                 n++;
             }
@@ -1041,14 +882,12 @@ public class PerformanceTuner : MonoBehaviour
 
         if (_tColorCorrectionCurves != null)
         {
-            var objs = FindSceneObjects(_tColorCorrectionCurves);
-            var updateParams = _tColorCorrectionCurves.GetMethod("UpdateParameters", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            for (int i = 0; i < objs.Length; i++)
+            var updateParams = _tColorCorrectionCurves.GetMethod("UpdateParameters", BF_INST);
+            foreach (MonoBehaviour mb in FindSceneObjects(_tColorCorrectionCurves))
             {
-                var mb = objs[i] as MonoBehaviour;
                 if (mb == null) continue;
-                float oSat = GetOrSaveFloat(mb, "saturation", 1f);
-                TrySetFloat(mb, "saturation", satOverride >= 0f ? satOverride : oSat * satMult);
+                float oSat = GetOrig(mb, "saturation", ReadField(mb, "saturation", 1f));
+                SetField(mb, "saturation", satOverride >= 0f ? satOverride : oSat * satMult);
                 if (updateParams != null) try { updateParams.Invoke(mb, null); } catch { }
                 n++;
             }
@@ -1056,190 +895,107 @@ public class PerformanceTuner : MonoBehaviour
 
         if (_tBrightnessEffect != null)
         {
-            var objs = FindSceneObjects(_tBrightnessEffect);
-            var updateProps = _tBrightnessEffect.GetMethod("UpdateProperties", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            for (int i = 0; i < objs.Length; i++)
+            var updateProps = _tBrightnessEffect.GetMethod("UpdateProperties", BF_INST);
+            foreach (MonoBehaviour mb in FindSceneObjects(_tBrightnessEffect))
             {
-                var mb = objs[i] as MonoBehaviour;
                 if (mb == null) continue;
-                float oBri = GetOrSaveFloat(mb, "_Brightness", 1f);
-                float oCon = GetOrSaveFloat(mb, "_Contrast", 1f);
-                TrySetFloat(mb, "_Brightness", oBri + brightAdd);
-                TrySetFloat(mb, "_Contrast", oCon * contrastMult);
+                float oBri = GetOrig(mb, "_Brightness", ReadField(mb, "_Brightness", 1f));
+                float oCon = GetOrig(mb, "_Contrast", ReadField(mb, "_Contrast", 1f));
+                SetField(mb, "_Brightness", oBri + brightAdd);
+                SetField(mb, "_Contrast", oCon * contrastMult);
                 if (updateProps != null) try { updateProps.Invoke(mb, null); } catch { }
                 n++;
             }
         }
 
         if (_tBloomOptimized != null)
-        {
-            var objs = FindSceneObjects(_tBloomOptimized);
-            for (int i = 0; i < objs.Length; i++)
-            {
-                var mb = objs[i] as MonoBehaviour;
-                if (mb == null) continue;
-                float oInt = GetOrSaveFloat(mb, "intensity", 0.5f);
-                TrySetFloat(mb, "intensity", oInt * bloomBoost);
-                n++;
-            }
-        }
+            foreach (MonoBehaviour mb in FindSceneObjects(_tBloomOptimized))
+                if (mb != null) { SetField(mb, "intensity", GetOrig(mb, "intensity", ReadField(mb, "intensity", 0.5f)) * bloomBoost); n++; }
 
         if (_tCameraShakeManager != null)
-        {
-            var objs = FindSceneObjects(_tCameraShakeManager);
-            for (int i = 0; i < objs.Length; i++)
-            {
-                var mb = objs[i] as MonoBehaviour;
-                if (mb == null) continue;
-                float oShake = GetOrSaveFloat(mb, "shakeMultiplier", 1f);
-                TrySetFloat(mb, "shakeMultiplier", oShake * shakeMult);
-                n++;
-            }
-        }
+            foreach (MonoBehaviour mb in FindSceneObjects(_tCameraShakeManager))
+                if (mb != null) { SetField(mb, "shakeMultiplier", GetOrig(mb, "shakeMultiplier", ReadField(mb, "shakeMultiplier", 1f)) * shakeMult); n++; }
 
+        _visualPresetApplied = (_visualMode != "classic");
         return n;
     }
 
-    static Color Tint(Color baseC, Color mult)
-    {
-        return new Color(
-            Mathf.Clamp01(baseC.r * mult.r),
-            Mathf.Clamp01(baseC.g * mult.g),
-            Mathf.Clamp01(baseC.b * mult.b),
-            baseC.a);
-    }
+    static Color Tint(Color b, Color m) =>
+        new Color(Mathf.Clamp01(b.r * m.r), Mathf.Clamp01(b.g * m.g), Mathf.Clamp01(b.b * m.b), b.a);
 
     static int TuneTextureSharpness()
     {
         int n = 0;
-        var texs = Resources.FindObjectsOfTypeAll<Texture2D>();
-        for (int i = 0; i < texs.Length; i++)
-        {
-            var t = texs[i];
-            if (t == null || t.mipmapCount <= 1) continue;
-            if (t.mipMapBias > -0.45f)
-            {
-                t.mipMapBias = -0.5f;
-                n++;
-            }
-        }
+        foreach (var t in Resources.FindObjectsOfTypeAll<Texture2D>())
+            if (t != null && t.mipmapCount > 1 && t.mipMapBias > -0.45f) { t.mipMapBias = -0.5f; n++; }
         return n;
     }
 
     static void LogActiveCameras(string sceneName)
     {
-        var cams = Camera.allCameras;
-        for (int i = 0; i < cams.Length; i++)
+        foreach (var c in Camera.allCameras)
         {
-            var c = cams[i];
             if (c == null) continue;
-            string rt = c.targetTexture != null
-                ? $"{c.targetTexture.name}({c.targetTexture.width}x{c.targetTexture.height})"
-                : "screen";
+            string rt = c.targetTexture != null ? $"{c.targetTexture.name}({c.targetTexture.width}x{c.targetTexture.height})" : "screen";
             Debug.Log($"[BENCH] cam scene={sceneName} name={c.name} depth={c.depth:F1} px={c.pixelWidth}x{c.pixelHeight} rt={rt} mask=0x{c.cullingMask:X}");
         }
     }
 
     // -------------------------------------------------------------------------
-    // Snapshot helpers (record original unmodified value once per InstanceID!)
+    // Snapshot & reflection helpers
     // -------------------------------------------------------------------------
-    static string Key(UnityEngine.Object o, string name) => o.GetInstanceID().ToString() + ":" + name;
+    static string Key(object o, string name) => (o is UnityEngine.Object uo ? uo.GetInstanceID() : o.GetHashCode()) + ":" + name;
 
-    static float GetOrSaveFloat(UnityEngine.Object o, string field, float fallback)
+    static bool ApproxEqual(object a, object b)
+    {
+        if (a is float fa && b is float fb) return Mathf.Abs(fa - fb) < 0.001f;
+        if (a is Color ca && b is Color cb)
+            return Mathf.Abs(ca.r - cb.r) < 0.002f && Mathf.Abs(ca.g - cb.g) < 0.002f &&
+                   Mathf.Abs(ca.b - cb.b) < 0.002f && Mathf.Abs(ca.a - cb.a) < 0.002f;
+        return Equals(a, b);
+    }
+
+    static T GetOrig<T>(object o, string field, T cur)
     {
         string k = Key(o, field);
-        if (_origFloats.TryGetValue(k, out float v)) return v;
-        var f = o.GetType().GetField(field, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        float cur = (f != null && f.FieldType == typeof(float)) ? (float)f.GetValue(o) : fallback;
-        _origFloats[k] = cur;
-        return cur;
+        if (!_lastWritten.TryGetValue(k, out var lw) || !ApproxEqual(cur, lw))
+            _orig[k] = cur;
+        return _orig.TryGetValue(k, out var v) && v is T tv ? tv : cur;
     }
 
-    static float GetOrSaveFloatPropOrField(UnityEngine.Object o, string name)
+    static T ReadField<T>(object o, string name, T fallback)
     {
-        string k = Key(o, name);
-        if (_origFloats.TryGetValue(k, out float v)) return v;
-        var f = o.GetType().GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        if (f != null && f.FieldType == typeof(float)) { float cur = (float)f.GetValue(o); _origFloats[k] = cur; return cur; }
-        var p = o.GetType().GetProperty(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        if (p != null && p.PropertyType == typeof(float) && p.CanRead) { float cur = (float)p.GetValue(o); _origFloats[k] = cur; return cur; }
-        return float.NaN;
+        var f = o.GetType().GetField(name, BF_INST);
+        if (f == null) return fallback;
+        object v = f.GetValue(o);
+        if (v is T tv) return tv;
+        if (typeof(T) == typeof(int) && f.FieldType.IsEnum) return (T)(object)Convert.ToInt32(v);
+        return fallback;
     }
 
-    static Color GetOrSaveColor(UnityEngine.Object o, string field, Color fallback)
+    static float ReadFloatPropOrField(object o, string name)
     {
-        string k = Key(o, field);
-        if (_origColors.TryGetValue(k, out Color v)) return v;
-        var f = o.GetType().GetField(field, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        Color cur = (f != null && f.FieldType == typeof(Color)) ? (Color)f.GetValue(o) : fallback;
-        _origColors[k] = cur;
-        return cur;
+        var f = o.GetType().GetField(name, BF_INST);
+        if (f != null && f.FieldType == typeof(float)) return (float)f.GetValue(o);
+        var p = o.GetType().GetProperty(name, BF_INST);
+        return p != null && p.PropertyType == typeof(float) && p.CanRead ? (float)p.GetValue(o) : float.NaN;
     }
 
-    static int GetOrSaveInt(UnityEngine.Object o, string field, int fallback)
-    {
-        string k = Key(o, field);
-        if (_origInts.TryGetValue(k, out int v)) return v;
-        int cur = fallback;
-        if (!field.StartsWith("__"))
-        {
-            var f = o.GetType().GetField(field, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-            if (f != null)
-            {
-                if (f.FieldType == typeof(int)) cur = (int)f.GetValue(o);
-                else if (f.FieldType.IsEnum) cur = Convert.ToInt32(f.GetValue(o));
-            }
-        }
-        _origInts[k] = cur;
-        return cur;
-    }
+    static void SetEnabled(Behaviour b, bool val) { b.enabled = val; _lastWritten[Key(b, "__enabled")] = val; }
 
-    static bool GetOrSaveBool(UnityEngine.Object o, string name, bool currentVal)
+    internal static void SetField(object target, string name, object val)
     {
-        string k = Key(o, name);
-        if (_origBools.TryGetValue(k, out bool v)) return v;
-        _origBools[k] = currentVal;
-        return currentVal;
-    }
-
-    static void TrySetBool(object target, string field, bool val)
-    {
-        var f = target.GetType().GetField(field, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        if (f != null && f.FieldType == typeof(bool)) f.SetValue(target, val);
-    }
-
-    static void TrySetFloat(object target, string field, float val)
-    {
-        var f = target.GetType().GetField(field, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        if (f != null && f.FieldType == typeof(float)) f.SetValue(target, val);
-    }
-
-    static void TrySetFloatPropOrField(object target, string name, float val)
-    {
-        var f = target.GetType().GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        if (f != null && f.FieldType == typeof(float)) { f.SetValue(target, val); return; }
-        var p = target.GetType().GetProperty(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        if (p != null && p.PropertyType == typeof(float) && p.CanWrite) p.SetValue(target, val);
-    }
-
-    static void TrySetColor(object target, string field, Color val)
-    {
-        var f = target.GetType().GetField(field, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        if (f != null && f.FieldType == typeof(Color)) f.SetValue(target, val);
-    }
-
-    static void TrySetIntOrEnum(object target, string field, int val)
-    {
-        var f = target.GetType().GetField(field, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        var f = target.GetType().GetField(name, BF_INST);
         if (f == null) return;
-        if (f.FieldType == typeof(int)) f.SetValue(target, val);
-        else if (f.FieldType.IsEnum) f.SetValue(target, Enum.ToObject(f.FieldType, val));
+        if (val != null && f.FieldType.IsEnum && val is int iv) f.SetValue(target, Enum.ToObject(f.FieldType, iv));
+        else f.SetValue(target, val);
+        _lastWritten[Key(target, name)] = val;
     }
 
-    static void TrySetProperty(object target, string prop, int val)
+    static void SetProp(object target, string name, object val)
     {
-        var p = target.GetType().GetProperty(prop, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        if (p != null && p.CanWrite && p.PropertyType == typeof(int)) p.SetValue(target, val);
+        var p = target.GetType().GetProperty(name, BF_INST);
+        if (p != null && p.CanWrite && (val == null || p.PropertyType.IsInstanceOfType(val))) p.SetValue(target, val);
     }
 }
 
@@ -1273,6 +1029,8 @@ public class ScaledDarknessCameraProxy : MonoBehaviour
     {
         if (_mainCamera == null || _camera == null) return;
         _camera.transparencySortMode = _mainCamera.transparencySortMode;
+        _camera.orthographic = _mainCamera.orthographic;
+        _camera.orthographicSize = _mainCamera.orthographicSize;
         _camera.fieldOfView = _mainCamera.fieldOfView;
         _camera.rect = new Rect(0f, 0f, 1f, 1f);
 
@@ -1340,7 +1098,7 @@ public class InGamePerfMenu : MonoBehaviour
 {
     const float CHECK_INTERVAL = 0.5f;
     float _nextCheck;
-    int _injectedScreenId;
+    MonoBehaviour _injectedScreen;
 
     static Type _tUIManager;
     static Type _tMenuOptionHorizontal;
@@ -1350,15 +1108,14 @@ public class InGamePerfMenu : MonoBehaviour
 
     struct RowSpec
     {
-        public string Key;
-        public string Title;
-        public string[] Values;
-        public string[] Labels;
+        public string Key, Title;
+        public string[] Values, Labels;
         public Func<string> Getter;
     }
 
     void Update()
     {
+        if (_injectedScreen != null) return;
         if (Time.unscaledTime < _nextCheck) return;
         _nextCheck = Time.unscaledTime + CHECK_INTERVAL;
 
@@ -1375,34 +1132,27 @@ public class InGamePerfMenu : MonoBehaviour
             if (_tUIManager == null || _tMenuOptionHorizontal == null) return;
 
             var uis = PerformanceTuner.FindSceneObjects(_tUIManager);
-            if (uis.Length == 0) return;
-            var ui = uis[0] as MonoBehaviour;
-            if (ui == null) return;
+            if (uis.Length == 0 || !(uis[0] is MonoBehaviour ui)) return;
 
-            var fAdv = _tUIManager.GetField("advancedVideoMenuScreen", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            var fAdv = _tUIManager.GetField("advancedVideoMenuScreen", PerformanceTuner.BF_INST);
             var advScreen = fAdv != null ? fAdv.GetValue(ui) as MonoBehaviour : null;
             if (advScreen == null) return;
 
-            int id = advScreen.GetInstanceID();
-            if (id == _injectedScreenId) return;
-
-            // Find an existing MenuOptionHorizontal row inside advancedVideoMenuScreen to clone!
             var existingOpts = advScreen.GetComponentsInChildren(_tMenuOptionHorizontal, true);
             if (existingOpts == null || existingOpts.Length == 0) return;
 
-            var templateOpt = existingOpts[0] as MonoBehaviour;
+            MonoBehaviour templateOpt = existingOpts[0] as MonoBehaviour;
+            for (int i = 0; i < existingOpts.Length; i++)
+                if (existingOpts[i] is MonoBehaviour mb && mb.GetType() == _tMenuOptionHorizontal)
+                { templateOpt = mb; break; }
             if (templateOpt == null) return;
             Transform rowParent = templateOpt.transform.parent;
             if (rowParent == null) return;
 
-            // Locate insertion sibling index right after the last existing MenuOptionHorizontal.
             int insertIdx = 0;
             for (int i = 0; i < existingOpts.Length; i++)
-            {
-                var c = existingOpts[i] as Component;
-                if (c != null && c.transform.parent == rowParent)
+                if (existingOpts[i] is Component c && c.transform.parent == rowParent)
                     insertIdx = Mathf.Max(insertIdx, c.transform.GetSiblingIndex() + 1);
-            }
 
             var specs = new RowSpec[]
             {
@@ -1444,7 +1194,10 @@ public class InGamePerfMenu : MonoBehaviour
                 },
             };
 
+            var fOptText = _tMenuOptionHorizontal.GetField("optionText", PerformanceTuner.BF_INST);
+            var mSetOpt = _tMenuOptionHorizontal.GetMethod("SetOptionTo", PerformanceTuner.BF_INST);
             var addedSelectables = new List<Selectable>();
+
             for (int i = 0; i < specs.Length; i++)
             {
                 var spec = specs[i];
@@ -1452,103 +1205,93 @@ public class InGamePerfMenu : MonoBehaviour
                 clone.name = "AndroidPerf_" + spec.Key;
                 clone.transform.SetSiblingIndex(insertIdx + i);
 
-                // Strip Silksong's MenuSetting so our row doesn't overwrite Shaders/Particles!
                 if (_tMenuSetting != null)
                 {
                     var ms = clone.GetComponent(_tMenuSetting);
                     if (ms != null) DestroyImmediate(ms);
                 }
-
-                // Strip AutoLocalizeTextUI from cloned labels so our clean title text stays put.
                 if (_tAutoLocalize != null)
-                {
-                    var locs = clone.GetComponentsInChildren(_tAutoLocalize, true);
-                    for (int l = 0; l < locs.Length; l++) DestroyImmediate(locs[l]);
-                }
+                    foreach (var loc in clone.GetComponentsInChildren(_tAutoLocalize, true))
+                        DestroyImmediate(loc);
 
                 var opt = clone.GetComponent(_tMenuOptionHorizontal) as MonoBehaviour;
                 if (opt == null) continue;
 
-                // Identify optionText vs label Text.
-                var fOptText = _tMenuOptionHorizontal.GetField("optionText", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
                 Text optText = fOptText != null ? fOptText.GetValue(opt) as Text : null;
-                var allTexts = clone.GetComponentsInChildren<Text>(true);
-                for (int t = 0; t < allTexts.Length; t++)
+                Text labelText = null;
+                foreach (var txt in clone.GetComponentsInChildren<Text>(true))
                 {
-                    if (allTexts[t] != null && allTexts[t] != optText)
-                    {
-                        allTexts[t].text = spec.Title;
-                        break;
-                    }
+                    if (txt == null || txt == optText) continue;
+                    if (labelText == null) labelText = txt;
+                    if (txt.name.IndexOf("Label", StringComparison.OrdinalIgnoreCase) >= 0) { labelText = txt; break; }
                 }
+                if (labelText != null) labelText.text = spec.Title;
 
-                // Configure MenuOptionHorizontal fields.
-                SetField(opt, "menuSetting", null);
-                SetField(opt, "localizeText", false);
-                SetField(opt, "applySettingOn", 0); // immediate on Left/Right scroll or click
-                SetField(opt, "optionList", spec.Labels);
+                PerformanceTuner.SetField(opt, "menuSetting", null);
+                PerformanceTuner.SetField(opt, "localizeText", false);
+                PerformanceTuner.SetField(opt, "applySettingOn", 0);
+                PerformanceTuner.SetField(opt, "optionList", spec.Labels);
 
                 int curIdx = Math.Max(0, Array.IndexOf(spec.Values, (spec.Getter() ?? "").ToLowerInvariant()));
-                SetField(opt, "selectedOptionIndex", curIdx);
-                var mSetOpt = _tMenuOptionHorizontal.GetMethod("SetOptionTo", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                PerformanceTuner.SetField(opt, "selectedOptionIndex", curIdx);
                 if (mSetOpt != null) try { mSetOpt.Invoke(opt, new object[] { curIdx }); } catch { }
-                if (optText != null && curIdx >= 0 && curIdx < spec.Labels.Length)
-                    optText.text = spec.Labels[curIdx];
+                if (optText != null && curIdx >= 0 && curIdx < spec.Labels.Length) optText.text = spec.Labels[curIdx];
 
-                // Attach live watcher component.
-                var watcher = clone.AddComponent<LivePerfOptionWatcher>();
-                watcher.Init(opt, _tMenuOptionHorizontal, spec.Key, spec.Values, spec.Labels, spec.Getter, optText);
+                clone.AddComponent<LivePerfOptionWatcher>()
+                     .Init(opt, _tMenuOptionHorizontal, spec.Key, spec.Values, spec.Labels, spec.Getter, optText);
 
                 var sel = clone.GetComponent<Selectable>();
                 if (sel != null) addedSelectables.Add(sel);
             }
 
-            // Tighten vertical spacing slightly if a VerticalLayoutGroup manages this panel
-            // so all 10 rows + Back/Reset fit comfortably with zero overflow.
+            var optRows = new List<RectTransform>();
+            for (int c = 0; c < rowParent.childCount; c++)
+                if (rowParent.GetChild(c) is RectTransform ch && ch.GetComponent(_tMenuOptionHorizontal) != null)
+                    optRows.Add(ch);
+
             var vlg = rowParent.GetComponent<VerticalLayoutGroup>();
             bool hasVlg = (vlg != null);
+            var rowScale = new Vector3(0.88f, 0.88f, 1f);
             if (hasVlg)
             {
-                if (vlg.spacing > 4f) vlg.spacing = 4f;
-                var rt = rowParent as RectTransform;
-                if (rt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
-            }
-            else
-            {
-                // Fallback if rows are manually positioned: place cleanly in a vertical stack.
-                var templateRt = templateOpt.GetComponent<RectTransform>();
-                if (templateRt != null)
+                vlg.spacing = 2f;
+                vlg.childForceExpandHeight = false;
+                foreach (var ch in optRows)
                 {
-                    float rowH = Mathf.Max(42f, templateRt.rect.height * 0.78f);
-                    float startY = templateRt.anchoredPosition.y;
-                    if (existingOpts.Length >= 2)
-                    {
-                        var r0 = (existingOpts[0] as Component)?.GetComponent<RectTransform>();
-                        var r1 = (existingOpts[1] as Component)?.GetComponent<RectTransform>();
-                        if (r0 != null && r1 != null)
-                            rowH = Mathf.Clamp(Mathf.Abs(r0.anchoredPosition.y - r1.anchoredPosition.y) * 0.62f, 38f, 64f);
-                    }
-                    // Reflow all sibling option rows compactly.
-                    int rowIdx = 0;
-                    for (int c = 0; c < rowParent.childCount; c++)
-                    {
-                        var ch = rowParent.GetChild(c) as RectTransform;
-                        if (ch == null || ch.GetComponent(_tMenuOptionHorizontal) == null) continue;
-                        ch.anchoredPosition = new Vector2(ch.anchoredPosition.x, startY - rowIdx * rowH);
-                        rowIdx++;
-                    }
+                    ch.localScale = rowScale;
+                    var le = ch.GetComponent<LayoutElement>() ?? ch.gameObject.AddComponent<LayoutElement>();
+                    le.preferredHeight = 40f;
+                }
+                if (rowParent is RectTransform rt) LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
+            }
+            else if (optRows.Count > 0)
+            {
+                float startY = optRows[0].anchoredPosition.y;
+                float bottomY = float.MinValue;
+                for (int c = 0; c < rowParent.childCount; c++)
+                {
+                    var ch = rowParent.GetChild(c) as RectTransform;
+                    if (ch == null || ch.GetComponent(_tMenuOptionHorizontal) != null) continue;
+                    if (ch.GetComponentInChildren<Selectable>(true) == null) continue;
+                    if (ch.anchoredPosition.y < startY - 10f && ch.anchoredPosition.y > bottomY)
+                        bottomY = ch.anchoredPosition.y;
+                }
+                float span = bottomY > float.MinValue ? (startY - bottomY) : optRows.Count * 46f;
+                float step = Mathf.Clamp(span / optRows.Count, 34f, 54f);
+                for (int r = 0; r < optRows.Count; r++)
+                {
+                    optRows[r].localScale = rowScale;
+                    optRows[r].anchoredPosition = new Vector2(optRows[r].anchoredPosition.x, startY - r * step);
                 }
             }
 
-            // Wire added Selectables into MenuButtonList so gamepad/keyboard Up/Down navigation
-            // seamlessly visits all our new rows!
             if (_tMenuButtonList != null && addedSelectables.Count > 0)
             {
                 var mbl = advScreen.GetComponentInChildren(_tMenuButtonList, true);
                 if (mbl != null) RegisterWithMenuButtonList(mbl, addedSelectables);
             }
 
-            _injectedScreenId = id;
+            _injectedScreen = advScreen;
             Debug.Log($"[InGamePerfMenu] injected {addedSelectables.Count} live rows into advancedVideoMenuScreen (hasVlg={hasVlg} parent={rowParent.name})");
         }
         catch (Exception ex)
@@ -1559,28 +1302,21 @@ public class InGamePerfMenu : MonoBehaviour
 
     static void RegisterWithMenuButtonList(Component mbl, List<Selectable> added)
     {
-        var fEntries = _tMenuButtonList.GetField("entries", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        if (fEntries == null) return;
-        Array oldArr = fEntries.GetValue(mbl) as Array;
+        var fEntries = _tMenuButtonList.GetField("entries", PerformanceTuner.BF_INST);
+        Array oldArr = fEntries != null ? fEntries.GetValue(mbl) as Array : null;
         if (oldArr == null) return;
 
         Type entryType = oldArr.GetType().GetElementType();
-        if (entryType == null) return;
-        var fSel = entryType.GetField("selectable", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        var fForce = entryType.GetField("forceEnable", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        var fSel = entryType != null ? entryType.GetField("selectable", PerformanceTuner.BF_INST) : null;
+        var fForce = entryType != null ? entryType.GetField("forceEnable", PerformanceTuner.BF_INST) : null;
         if (fSel == null) return;
 
-        // Insert right after the last MenuOptionHorizontal entry (before Back / Reset Defaults).
         int insertAt = oldArr.Length;
         for (int i = oldArr.Length - 1; i >= 0; i--)
         {
             object e = oldArr.GetValue(i);
             var s = e != null ? fSel.GetValue(e) as Selectable : null;
-            if (s != null && s.GetComponent(_tMenuOptionHorizontal) != null)
-            {
-                insertAt = i + 1;
-                break;
-            }
+            if (s != null && s.GetComponent(_tMenuOptionHorizontal) != null) { insertAt = i + 1; break; }
         }
 
         Array newArr = Array.CreateInstance(entryType, oldArr.Length + added.Count);
@@ -1595,18 +1331,8 @@ public class InGamePerfMenu : MonoBehaviour
         for (int i = insertAt; i < oldArr.Length; i++) newArr.SetValue(oldArr.GetValue(i), i + added.Count);
 
         fEntries.SetValue(mbl, newArr);
-        var mSetup = _tMenuButtonList.GetMethod("SetupActive", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        var mSetup = _tMenuButtonList.GetMethod("SetupActive", PerformanceTuner.BF_INST);
         if (mSetup != null) try { mSetup.Invoke(mbl, null); } catch { }
-    }
-
-    static void SetField(object target, string name, object val)
-    {
-        var f = target.GetType().GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        if (f == null) return;
-        if (val != null && f.FieldType.IsEnum && val is int iv)
-            f.SetValue(target, Enum.ToObject(f.FieldType, iv));
-        else
-            f.SetValue(target, val);
     }
 }
 
@@ -1630,8 +1356,8 @@ public class LivePerfOptionWatcher : MonoBehaviour
     public void Init(MonoBehaviour opt, Type optType, string key, string[] values, string[] labels, Func<string> getter, Text optText)
     {
         _opt = opt;
-        _fIdx = optType.GetField("selectedOptionIndex", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-        _mSetOpt = optType.GetMethod("SetOptionTo", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+        _fIdx = optType.GetField("selectedOptionIndex", PerformanceTuner.BF_INST);
+        _mSetOpt = optType.GetMethod("SetOptionTo", PerformanceTuner.BF_INST);
         _key = key;
         _values = values;
         _labels = labels;

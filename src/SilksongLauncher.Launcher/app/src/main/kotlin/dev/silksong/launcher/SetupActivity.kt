@@ -1011,6 +1011,11 @@ class SetupActivity : Activity() {
                 } else {
                     benchSkip("engine_switch")
                 }
+                val unityKey = "unity-${UnityFetcher.UNITY_VERSION}"
+                if (!UnityFetcher.isPresent(unity)) {
+                    setBusy(true, "restoring cached Unity tools", -1f, "")
+                    withContext(Dispatchers.IO) { ToolCache.restore(this@SetupActivity, unityKey, unity) }
+                }
                 if (!UnityFetcher.isPresent(unity)) {
                     benchStage("unity_fetch") {
                         UnityFetcher.fetch(unity).collect { setBusy(true, it.step, it.fraction, it.detail) }
@@ -1018,6 +1023,7 @@ class SetupActivity : Activity() {
                 } else {
                     benchSkip("unity_fetch")
                 }
+                withContext(Dispatchers.IO) { ToolCache.save(this@SetupActivity, unityKey, unity) }
                 // The player's Java classes arrive with the module as ordinary
                 // Java bytecode, which ART cannot load. Dexing them here is
                 // what lets the APK ship none of them; it takes a couple of
@@ -1047,6 +1053,11 @@ class SetupActivity : Activity() {
                         withContext(Dispatchers.IO) { moveStaged() }
                     }
                 }
+                val toolsKey = "toolchain-r27c-${if ("x86_64" in android.os.Build.SUPPORTED_ABIS) "x86_64" else "aarch64"}"
+                if (!ToolchainFetcher.isPresent(tools)) {
+                    setBusy(true, "restoring cached compiler", -1f, "")
+                    withContext(Dispatchers.IO) { ToolCache.restore(this@SetupActivity, toolsKey, tools) }
+                }
                 if (!ToolchainFetcher.isPresent(tools)) {
                     benchStage("toolchain_fetch") {
                         ToolchainFetcher.fetch(tools).collect { setBusy(true, it.step, it.fraction, it.detail) }
@@ -1054,6 +1065,7 @@ class SetupActivity : Activity() {
                 } else {
                     benchSkip("toolchain_fetch")
                 }
+                withContext(Dispatchers.IO) { ToolCache.save(this@SetupActivity, toolsKey, tools) }
                 benchStage("mono_stage") {
                     MonoRuntime.stage(this@SetupActivity).collect { setBusy(true, it.step, it.fraction, it.detail) }
                 }

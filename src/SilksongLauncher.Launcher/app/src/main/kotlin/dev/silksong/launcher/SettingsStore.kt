@@ -266,15 +266,19 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_CRISP_TEXTURES, false)
         set(value) { prefs.edit().putBoolean(KEY_CRISP_TEXTURES, value).apply() }
 
-    fun importInGameOverrides(context: Context) {
-        val dir = context.getExternalFilesDir(null) ?: return
+    private fun parseKv(file: File): Map<String, String> =
+        if (!file.isFile) emptyMap()
+        else file.readLines().mapNotNull { line ->
+            val idx = line.indexOf('=')
+            if (idx <= 0) null else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+        }.toMap()
+
+    fun importInGameOverrides(context: Context): Boolean {
+        val dir = context.getExternalFilesDir(null) ?: return false
         val ov = File(dir, "in-game-overrides.txt")
-        if (!ov.isFile) return
-        try {
-            val map = ov.readLines().mapNotNull { line ->
-                val idx = line.indexOf('=')
-                if (idx <= 0) null else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
-            }.toMap()
+        if (!ov.isFile) return false
+        return try {
+            val map = parseKv(ov)
             map[KEY_WORLD_SCALE]?.let { worldScale = WorldScaleMode.fromKey(it) }
             map[KEY_VISUAL_MODE]?.let { visualMode = VisualMode.fromKey(it) }
             map[KEY_BLUR_QUALITY]?.let { blurQuality = BlurQuality.fromKey(it) }
@@ -291,28 +295,19 @@ class SettingsStore(context: Context) {
             }
             ov.delete()
             LauncherLog.log("imported in-game video settings overrides into launcher prefs")
+            true
         } catch (t: Throwable) {
             LauncherLog.log("could not import in-game overrides", t)
+            false
         }
     }
 
     fun exportForGame(context: Context) {
         importInGameOverrides(context)
         val dir = context.getExternalFilesDir(null) ?: return
-        val existing = File(dir, "game-settings.txt")
         val preserveKeys = setOf(KEY_PERF_LOG, "debug_probes")
         val preserved = runCatching {
-            existing.takeIf { it.isFile }?.readLines()
-                ?.mapNotNull { line ->
-                    val idx = line.indexOf('=')
-                    if (idx <= 0) null
-                    else {
-                        val k = line.substring(0, idx).trim()
-                        val v = line.substring(idx + 1).trim()
-                        if (k in preserveKeys) k to v else null
-                    }
-                }
-                ?.toMap()
+            parseKv(File(dir, "game-settings.txt")).filterKeys { it in preserveKeys }
         }.getOrNull().orEmpty()
         val text = buildString {
             val perf = perfOverlayMode
