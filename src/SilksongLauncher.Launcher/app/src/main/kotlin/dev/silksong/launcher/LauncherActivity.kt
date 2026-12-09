@@ -137,6 +137,9 @@ class LauncherActivity : Activity() {
         btnLaunch.setOnClickListener { onLaunchClicked() }
 
         showLaunchPanel()
+        if (settings.localSaveSync) {
+            uiScope.launch(Dispatchers.IO) { LocalSaveSync.syncAfterGame(this@LauncherActivity) }
+        }
     }
 
     override fun onDestroy() {
@@ -159,6 +162,9 @@ class LauncherActivity : Activity() {
         // Settings + coming back doesn't trigger a push.
         if (returningFromGame) {
             returningFromGame = false
+            if (settings.localSaveSync) {
+                uiScope.launch(Dispatchers.IO) { LocalSaveSync.syncAfterGame(this@LauncherActivity) }
+            }
             maybeAutoPush()
         }
     }
@@ -631,6 +637,7 @@ class LauncherActivity : Activity() {
             // is the moment the game will read them, so it is the moment they
             // cannot be stale.
             settings.exportForGame(this)
+            if (settings.localSaveSync) LocalSaveSync.syncBeforeGame(this)
             // Same reason, and the more important one: this is the last moment
             // before the engine owns the save directory. See SaveDir -- the
             // game promotes a stranded save temp over the real save without

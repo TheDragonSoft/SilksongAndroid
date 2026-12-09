@@ -30,6 +30,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_PUSH, false)
         set(value) { prefs.edit().putBoolean(KEY_AUTO_PUSH, value).apply() }
 
+    /** Mirror saves to /storage/emulated/0/Documents/SilksongSaves for rootless Syncthing/external sync. */
+    var localSaveSync: Boolean
+        get() = prefs.getBoolean(KEY_LOCAL_SAVE_SYNC, true)
+        set(value) { prefs.edit().putBoolean(KEY_LOCAL_SAVE_SYNC, value).apply() }
+
     enum class PerfOverlayMode { OFF, MINIMAL, DETAILED }
 
     enum class PortingProfile(val key: String) {
@@ -333,6 +338,7 @@ class SettingsStore(context: Context) {
             append(KEY_PARTICLE_DENSITY).append('=').append(particleDensity.pct).append('\n')
             append(KEY_VISUAL_MODE).append('=').append(visualMode.key).append('\n')
             append(KEY_CRISP_TEXTURES).append('=').append(crispTextures).append('\n')
+            append(KEY_LOCAL_SAVE_SYNC).append('=').append(localSaveSync).append('\n')
         }
         try {
             val out = File(dir, "game-settings.txt")
@@ -354,6 +360,7 @@ class SettingsStore(context: Context) {
         const val PREFS_NAME = "launcher_settings"
         const val KEY_AUTO_PULL = "auto_pull"
         const val KEY_AUTO_PUSH = "auto_push"
+        const val KEY_LOCAL_SAVE_SYNC = "local_save_sync"
         const val KEY_PERF_OVERLAY = "perf_overlay"
         const val KEY_PERF_OVERLAY_MODE = "perf_overlay_mode"
         const val KEY_PERF_LOG = "perf_log"

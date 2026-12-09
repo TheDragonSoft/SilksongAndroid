@@ -85,6 +85,11 @@ class SettingsActivity : Activity() {
 
         bindSwitch(R.id.sw_auto_pull, settings.autoPull, { "Settings: auto-pull → $it" }) { settings.autoPull = it }
         bindSwitch(R.id.sw_auto_push, settings.autoPush, { "Settings: auto-push → $it" }) { settings.autoPush = it }
+        bindSwitch(R.id.sw_local_save_sync, settings.localSaveSync,
+            { "Settings: external save folder sync → $it" }) {
+            settings.localSaveSync = it
+            if (it) Thread({ LocalSaveSync.syncBeforeGame(this) }, "local-save-sync").start()
+        }
         bindSwitch(R.id.sw_skip_intro, settings.skipIntro,
             { "Settings: skip intro → $it (takes effect on next game launch)" }) { settings.skipIntro = it }
         val swShowTopHud = bindSwitch(R.id.sw_show_top_hud, settings.showTopHud,
