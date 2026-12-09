@@ -893,16 +893,229 @@ public class GameActivity extends PlayerActivity
 
     // Null when the launcher setting is off; see DirectPresent.
     private DirectPresent directPresent;
+    // Android ADPF PerformanceHintManager session (API 31+), kept as Object so
+    // the class loads cleanly on older Android versions (minSdk 26).
+    private static final Object adpfLock = new Object();
+    private static volatile Object adpfSession;
+    private static volatile int adpfGen;
+    private static volatile long adpfTargetNanos = 11_111_111L;
+    private volatile boolean adpfEnabled;
+    private int requestedTargetFps;
+
+    private void readPerfSettings()
+    {
+        adpfEnabled = true;
+        requestedTargetFps = 0;
+        java.io.File f = extFile("game-settings.txt");
+        if (f == null || !f.isFile()) return;
+        try
+        {
+            byte[] b = new byte[(int) Math.min(f.length(), 16384)];
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            int n;
+            try { n = in.read(b); } finally { in.close(); }
+            for (String line : new String(b, 0, Math.max(n, 0), "UTF-8").split("\n"))
+            {
+                int eq = line.indexOf('=');
+                if (eq <= 0) continue;
+                String k = line.substring(0, eq).trim();
+                String v = line.substring(eq + 1).trim();
+                if (k.equals("perf_boost")) adpfEnabled = !v.equalsIgnoreCase("false");
+                else if (k.equals("target_fps"))
+                {
+                    try { requestedTargetFps = Integer.parseInt(v); } catch (Exception ignored) { }
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            android.util.Log.w(TAG, "could not read perf settings: " + e);
+        }
+    }
+
+    // Ask Android's display compositor to keep the panel at the highest
+    // refresh rate matching our target (e.g. 90 Hz on Tab A9+) instead of
+    // letting Adaptive Refresh Rate drop the panel to 60 Hz mid-game.
+    private float applyPreferredRefreshRate()
+    {
+        float chosenHz = 60f;
+        try
+        {
+            android.view.Display display = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                ? getDisplay()
+                : getWindowManager().getDefaultDisplay();
+            if (display == null) return chosenHz;
+            chosenHz = display.getRefreshRate();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
+            {
+                android.view.Display.Mode cur = display.getMode();
+                android.view.Display.Mode best = cur;
+                int want = requestedTargetFps;
+                for (android.view.Display.Mode m : display.getSupportedModes())
+                {
+                    if (m.getPhysicalWidth() != cur.getPhysicalWidth()
+                        || m.getPhysicalHeight() != cur.getPhysicalHeight()) continue;
+                    float hz = m.getRefreshRate();
+                    if (want > 0)
+                    {
+                        if (Math.abs(hz - want) < Math.abs(best.getRefreshRate() - want)) best = m;
+                    }
+                    else if (hz > best.getRefreshRate())
+                    {
+                        best = m;
+                    }
+                }
+                if (best != null)
+                {
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.preferredDisplayModeId = best.getModeId();
+                    lp.preferredRefreshRate = best.getRefreshRate();
+                    getWindow().setAttributes(lp);
+                    chosenHz = best.getRefreshRate();
+                    android.util.Log.i(TAG, "ADPF/Display: preferred refresh rate -> "
+                        + chosenHz + " Hz (mode " + best.getModeId() + ")");
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            android.util.Log.w(TAG, "preferredRefreshRate failed: " + e);
+        }
+        return chosenHz;
+    }
+
+    // Discover Unity's main + render worker thread IDs from /proc/self/task and
+    // register an Android Performance Hint (ADPF) session targeting the exact
+    // frame budget (e.g. 11.11 ms at 90 Hz) so the Qualcomm/Adreno governor
+    // holds clocks steady instead of letting DCVS dip during gameplay.
+    private void startAdpfSessionAsync(final float targetHz)
+    {
+        if (!adpfEnabled || Build.VERSION.SDK_INT < 31) return;
+        final int hz = requestedTargetFps > 0 ? requestedTargetFps : Math.max(30, Math.round(targetHz));
+        adpfTargetNanos = 1_000_000_000L / hz;
+        final int gen;
+        synchronized (adpfLock)
+        {
+            gen = ++adpfGen;
+        }
+        Thread t = new Thread(new Runnable()
+        {
+            @Override public void run()
+            {
+                try
+                {
+                    // Wait briefly for UnityMain and UnityGfxDeviceW threads to spawn.
+                    Thread.sleep(1500);
+                    if (adpfGen != gen) return;
+                    int[] tids = findUnityThreadIds();
+                    if (tids.length == 0) return;
+                    android.os.PerformanceHintManager mgr =
+                        getSystemService(android.os.PerformanceHintManager.class);
+                    if (mgr == null) return;
+                    android.os.PerformanceHintManager.Session session =
+                        mgr.createHintSession(tids, adpfTargetNanos);
+                    if (session == null) return;
+                    synchronized (adpfLock)
+                    {
+                        if (adpfGen != gen)
+                        {
+                            try { session.close(); } catch (Throwable ignored) { }
+                            return;
+                        }
+                        closeAdpfSessionLocked();
+                        adpfSession = session;
+                    }
+                    android.util.Log.i(TAG, "ADPF PerformanceHintSession active: "
+                        + tids.length + " threads, target=" + (adpfTargetNanos / 1_000_000.0) + "ms (" + hz + "Hz)");
+                }
+                catch (Throwable t2)
+                {
+                    android.util.Log.w(TAG, "ADPF session unavailable: " + t2);
+                }
+            }
+        }, "silksong-adpf");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static int[] findUnityThreadIds()
+    {
+        java.util.ArrayList<Integer> list = new java.util.ArrayList<>();
+        java.io.File taskDir = new java.io.File("/proc/self/task");
+        java.io.File[] tasks = taskDir.listFiles();
+        if (tasks == null) return new int[0];
+        for (java.io.File dir : tasks)
+        {
+            java.io.File comm = new java.io.File(dir, "comm");
+            try
+            {
+                byte[] b = new byte[64];
+                java.io.FileInputStream in = new java.io.FileInputStream(comm);
+                int n;
+                try { n = in.read(b); } finally { in.close(); }
+                String name = new String(b, 0, Math.max(n, 0), "UTF-8").trim();
+                if (name.startsWith("UnityMain")
+                    || name.startsWith("UnityGfxDevice")
+                    || name.startsWith("UnityChoreograp")
+                    || name.startsWith("Job.Worker 0"))
+                {
+                    list.add(Integer.parseInt(dir.getName()));
+                }
+            }
+            catch (Exception ignored) { }
+        }
+        int[] out = new int[list.size()];
+        for (int i = 0; i < list.size(); i++) out[i] = list.get(i);
+        return out;
+    }
+
+    private static void closeAdpfSession()
+    {
+        synchronized (adpfLock)
+        {
+            adpfGen++;
+            closeAdpfSessionLocked();
+        }
+    }
+
+    private static void closeAdpfSessionLocked()
+    {
+        Object s = adpfSession;
+        adpfSession = null;
+        if (s != null && Build.VERSION.SDK_INT >= 31)
+        {
+            try { ((android.os.PerformanceHintManager.Session) s).close(); }
+            catch (Throwable ignored) { }
+        }
+    }
+
+    /** Called periodically (~6 Hz) from PerformanceTuner.cs with peak frame work duration. */
+    public static void reportAdpfWorkDuration(long actualNanos)
+    {
+        if (actualNanos <= 0 || Build.VERSION.SDK_INT < 31) return;
+        Object s = adpfSession;
+        if (s == null) return;
+        try
+        {
+            ((android.os.PerformanceHintManager.Session) s).reportActualWorkDuration(actualNanos);
+        }
+        catch (Throwable ignored) { }
+    }
 
     @Override protected void onResume()
     {
         super.onResume();
         if (directPresent != null) directPresent.onResume();
+        if (adpfEnabled && adpfSession == null && Build.VERSION.SDK_INT >= 31)
+        {
+            startAdpfSessionAsync(applyPreferredRefreshRate());
+        }
     }
 
     @Override protected void onPause()
     {
         if (directPresent != null) directPresent.onPause();
+        closeAdpfSession();
         super.onPause();
     }
 
@@ -922,6 +1135,7 @@ public class GameActivity extends PlayerActivity
         // overwrites the evidence.
         reportPreviousSession();
         startHeartbeat();
+        readPerfSettings();
         // Each step is announced BEFORE it runs, so the last line in the file
         // is the one that did not finish.
         boot("installEngine");
@@ -938,6 +1152,7 @@ public class GameActivity extends PlayerActivity
         super.onCreate(savedInstanceState);
         boot("created");
         directPresent = DirectPresent.create(this);
+        applyPreferredRefreshRate();
         // Draw into the cutout/waterfall region as well; the game already
         // expects to own the whole panel.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)

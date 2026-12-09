@@ -79,6 +79,17 @@ public class InputProbe : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
     {
+        // Gate on knob presence or explicit debug_probes setting so normal
+        // gameplay pays zero per-input-event callback overhead and zero 1 Hz
+        // JNI + FUSE File.Exists / Dictionary allocation overhead.
+        bool enabled = SilksongPatches.Settings.GetBool("debug_probes", false);
+        if (!enabled)
+        {
+            try { enabled = File.Exists(Path.Combine(Application.persistentDataPath, FILE)); }
+            catch (Exception) { enabled = false; }
+        }
+        if (!enabled) return;
+
         var go = new GameObject("InputProbe");
         DontDestroyOnLoad(go);
         go.AddComponent<InputProbe>();

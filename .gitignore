@@ -51,3 +51,11 @@ src/SilksongLauncher.Launcher/app/src/main/assets/ondevice/
 # Android player module, NuGet packages, and the keystore it materialises from
 # a secret for the length of one build.
 /.ci-cache/
+
+# Local game depot files (copyrighted game content; never commit).
+/Hollow Knight Silksong/
+
+# Benchmark scratch worktrees/temp copies (results JSONs may be kept or exported).
+tools/benchmarks/.work/
+__pycache__/
+*.pyc

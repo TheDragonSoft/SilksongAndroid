@@ -27,6 +27,9 @@ public class ProfilerTopMarkers : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterAssembliesLoaded)]
     static void Bootstrap()
     {
+        // Release players expose no ProfilerMarker time handles; skip creating
+        // a per-frame MonoBehaviour unless running a development build.
+        if (!Debug.isDebugBuild) return;
         var go = new GameObject("ProfilerTopMarkers");
         DontDestroyOnLoad(go);
         go.AddComponent<ProfilerTopMarkers>();

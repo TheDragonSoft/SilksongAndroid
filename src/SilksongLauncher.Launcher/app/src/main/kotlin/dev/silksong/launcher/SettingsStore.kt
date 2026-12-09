@@ -32,6 +32,92 @@ class SettingsStore(context: Context) {
 
     enum class PerfOverlayMode { OFF, MINIMAL, DETAILED }
 
+    enum class PortingProfile(val key: String) {
+        FASTEST("fastest"),
+        BALANCED("balanced"),
+        MAX_OPT("max_opt"),
+        ;
+        companion object {
+            fun fromKey(k: String?): PortingProfile = values().firstOrNull { it.key == k } ?: FASTEST
+        }
+    }
+
+    enum class TargetFpsOption(val fps: Int) {
+        AUTO(0), FPS_120(120), FPS_90(90), FPS_60(60), FPS_30(30);
+        companion object {
+            fun fromFps(v: Int): TargetFpsOption = values().firstOrNull { it.fps == v } ?: AUTO
+        }
+    }
+
+    enum class ResolutionOption(val shortSide: Int) {
+        NATIVE(0), P1080(1080), P900(900), P720(720), P540(540);
+        companion object {
+            fun fromShortSide(v: Int): ResolutionOption = values().firstOrNull { it.shortSide == v } ?: NATIVE
+        }
+    }
+
+    enum class WorldScaleMode(val key: String) {
+        DYNAMIC("dynamic"),
+        P60("60"),
+        P65("65"),
+        P75("75"),
+        P85("85"),
+        P100("100"),
+        ;
+        companion object {
+            fun fromKey(k: String?): WorldScaleMode = values().firstOrNull { it.key == k } ?: DYNAMIC
+        }
+    }
+
+    enum class ShaderQualityMode(val key: String) {
+        MOBILE("mobile"),
+        HIGH("high"),
+        ;
+        companion object {
+            fun fromKey(k: String?): ShaderQualityMode = values().firstOrNull { it.key == k } ?: MOBILE
+        }
+    }
+
+    enum class BlurQuality(val key: String) {
+        FULL("full"), REDUCED("reduced"), OFF("off");
+        companion object {
+            fun fromKey(k: String?): BlurQuality = values().firstOrNull { it.key == k } ?: REDUCED
+        }
+    }
+
+    enum class BloomQuality(val key: String) {
+        FULL("full"), FAST("fast"), OFF("off");
+        companion object {
+            fun fromKey(k: String?): BloomQuality = values().firstOrNull { it.key == k } ?: FAST
+        }
+    }
+
+    enum class FilmGrainMode(val key: String) {
+        DEFAULT("default"), CLEAN("clean"), ULTRA_CLEAN("ultra_clean");
+        companion object {
+            fun fromKey(k: String?): FilmGrainMode = values().firstOrNull { it.key == k } ?: CLEAN
+        }
+    }
+
+    enum class ParticleDensity(val pct: Int) {
+        P100(100), P75(75), P50(50), P25(25);
+        companion object {
+            fun fromPct(v: Int): ParticleDensity = values().firstOrNull { it.pct == v } ?: P100
+        }
+    }
+
+    enum class VisualMode(val key: String) {
+        CLASSIC("classic"),
+        VIBRANT("vibrant"),
+        BOSS_CLARITY("boss_clarity"),
+        NOIR("noir"),
+        GOLDEN("golden"),
+        ;
+        companion object {
+            fun fromKey(k: String?): VisualMode = values().firstOrNull { it.key == k } ?: CLASSIC
+        }
+    }
+
     /**
      * The in-game OnGUI overlay (PerfOverlay.cs, Unity side): off, minimal
      * (just the FPS number) or detailed (FPS, frame breakdown, CPU, GPU, RAM
@@ -130,35 +216,123 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_DIRECT_PRESENT, true)
         set(value) { prefs.edit().putBoolean(KEY_DIRECT_PRESENT, value).apply() }
 
-    /**
-     * Hands the game the settings it needs, as a file it can read.
-     *
-     * The launcher runs in its own process, so the game cannot read these
-     * preferences directly -- cross-process SharedPreferences means
-     * MODE_MULTI_PROCESS, which is deprecated because it does not reliably
-     * work. Written to the app's external files directory because that is
-     * what Unity reports as Application.persistentDataPath on this platform,
-     * so the patch side needs no package name and no path convention.
-     *
-     * Only what the GAME acts on. The cloud-save toggles are the launcher's
-     * own business and are deliberately not here: a setting the game cannot
-     * use is a setting somebody will eventually try to make it use.
-     *
-     * Written whole every time, immediately before launch, so it cannot drift
-     * from what the user last chose.
-     */
+    /** Porting speed profile (Fastest uses dead-DLL pruning + Full Generic Sharing + tiered -O0/-Os). */
+    var portingProfile: PortingProfile
+        get() = PortingProfile.fromKey(prefs.getString(KEY_PORTING_PROFILE, PortingProfile.FASTEST.key))
+        set(value) { prefs.edit().putString(KEY_PORTING_PROFILE, value.key).apply() }
+
+    /** ADPF PerformanceHintManager + 2D GPU / Boehm GC tuning for locked 90 FPS at full native res. */
+    var perfBoost: Boolean
+        get() = prefs.getBoolean(KEY_PERF_BOOST, true)
+        set(value) { prefs.edit().putBoolean(KEY_PERF_BOOST, value).apply() }
+
+    var targetFps: TargetFpsOption
+        get() = TargetFpsOption.fromFps(prefs.getInt(KEY_TARGET_FPS, 0))
+        set(value) { prefs.edit().putInt(KEY_TARGET_FPS, value.fps).apply() }
+
+    var renderResolution: ResolutionOption
+        get() = ResolutionOption.fromShortSide(prefs.getInt(KEY_RENDER_SHORT_SIDE, 0))
+        set(value) { prefs.edit().putInt(KEY_RENDER_SHORT_SIDE, value.shortSide).apply() }
+
+    var worldScale: WorldScaleMode
+        get() = WorldScaleMode.fromKey(prefs.getString(KEY_WORLD_SCALE, WorldScaleMode.DYNAMIC.key))
+        set(value) { prefs.edit().putString(KEY_WORLD_SCALE, value.key).apply() }
+
+    var shaderQuality: ShaderQualityMode
+        get() = ShaderQualityMode.fromKey(prefs.getString(KEY_SHADER_QUALITY, ShaderQualityMode.MOBILE.key))
+        set(value) { prefs.edit().putString(KEY_SHADER_QUALITY, value.key).apply() }
+
+    var blurQuality: BlurQuality
+        get() = BlurQuality.fromKey(prefs.getString(KEY_BLUR_QUALITY, BlurQuality.REDUCED.key))
+        set(value) { prefs.edit().putString(KEY_BLUR_QUALITY, value.key).apply() }
+
+    var bloomQuality: BloomQuality
+        get() = BloomQuality.fromKey(prefs.getString(KEY_BLOOM_QUALITY, BloomQuality.FAST.key))
+        set(value) { prefs.edit().putString(KEY_BLOOM_QUALITY, value.key).apply() }
+
+    var filmGrain: FilmGrainMode
+        get() = FilmGrainMode.fromKey(prefs.getString(KEY_FILM_GRAIN, FilmGrainMode.CLEAN.key))
+        set(value) { prefs.edit().putString(KEY_FILM_GRAIN, value.key).apply() }
+
+    var particleDensity: ParticleDensity
+        get() = ParticleDensity.fromPct(prefs.getInt(KEY_PARTICLE_DENSITY, 100))
+        set(value) { prefs.edit().putInt(KEY_PARTICLE_DENSITY, value.pct).apply() }
+
+    var visualMode: VisualMode
+        get() = VisualMode.fromKey(prefs.getString(KEY_VISUAL_MODE, VisualMode.CLASSIC.key))
+        set(value) { prefs.edit().putString(KEY_VISUAL_MODE, value.key).apply() }
+
+    var crispTextures: Boolean
+        get() = prefs.getBoolean(KEY_CRISP_TEXTURES, false)
+        set(value) { prefs.edit().putBoolean(KEY_CRISP_TEXTURES, value).apply() }
+
+    private fun parseKv(file: File): Map<String, String> =
+        if (!file.isFile) emptyMap()
+        else file.readLines().mapNotNull { line ->
+            val idx = line.indexOf('=')
+            if (idx <= 0) null else line.substring(0, idx).trim() to line.substring(idx + 1).trim()
+        }.toMap()
+
+    fun importInGameOverrides(context: Context): Boolean {
+        val dir = context.getExternalFilesDir(null) ?: return false
+        val ov = File(dir, "in-game-overrides.txt")
+        if (!ov.isFile) return false
+        return try {
+            val map = parseKv(ov)
+            map[KEY_WORLD_SCALE]?.let { worldScale = WorldScaleMode.fromKey(it) }
+            map[KEY_VISUAL_MODE]?.let { visualMode = VisualMode.fromKey(it) }
+            map[KEY_BLUR_QUALITY]?.let { blurQuality = BlurQuality.fromKey(it) }
+            map[KEY_BLOOM_QUALITY]?.let { bloomQuality = BloomQuality.fromKey(it) }
+            map[KEY_FILM_GRAIN]?.let { filmGrain = FilmGrainMode.fromKey(it) }
+            val po = map[KEY_PERF_OVERLAY]?.equals("true", ignoreCase = true)
+            val pm = map[KEY_PERF_OVERLAY_MODE]
+            if (po != null) {
+                perfOverlayMode = when {
+                    !po -> PerfOverlayMode.OFF
+                    pm == MODE_MINIMAL -> PerfOverlayMode.MINIMAL
+                    else -> PerfOverlayMode.DETAILED
+                }
+            }
+            ov.delete()
+            LauncherLog.log("imported in-game video settings overrides into launcher prefs")
+            true
+        } catch (t: Throwable) {
+            LauncherLog.log("could not import in-game overrides", t)
+            false
+        }
+    }
+
     fun exportForGame(context: Context) {
+        importInGameOverrides(context)
         val dir = context.getExternalFilesDir(null) ?: return
+        val preserveKeys = setOf(KEY_PERF_LOG, "debug_probes")
+        val preserved = runCatching {
+            parseKv(File(dir, "game-settings.txt")).filterKeys { it in preserveKeys }
+        }.getOrNull().orEmpty()
         val text = buildString {
             val perf = perfOverlayMode
             append(KEY_PERF_OVERLAY).append('=').append(perf != PerfOverlayMode.OFF).append('\n')
             append(KEY_PERF_OVERLAY_MODE).append('=')
                 .append(if (perf == PerfOverlayMode.MINIMAL) MODE_MINIMAL else MODE_DETAILED).append('\n')
+            for ((k, v) in preserved) {
+                append(k).append('=').append(v).append('\n')
+            }
             append(KEY_SKIP_INTRO).append('=').append(skipIntro).append('\n')
             append(KEY_DUAL_SCREEN).append('=').append(dualScreen).append('\n')
             append(KEY_SHOW_TOP_HUD).append('=').append(showTopHud).append('\n')
             append(KEY_WIDE_ASPECT).append('=').append(wideAspect).append('\n')
             append(KEY_DIRECT_PRESENT).append('=').append(directPresent).append('\n')
+            append(KEY_PERF_BOOST).append('=').append(perfBoost).append('\n')
+            append(KEY_WORLD_SCALE).append('=').append(worldScale.key).append('\n')
+            append(KEY_SHADER_QUALITY).append('=').append(shaderQuality.key).append('\n')
+            if (targetFps.fps > 0) append(KEY_TARGET_FPS).append('=').append(targetFps.fps).append('\n')
+            if (renderResolution.shortSide > 0) append(KEY_RENDER_SHORT_SIDE).append('=').append(renderResolution.shortSide).append('\n')
+            append(KEY_BLUR_QUALITY).append('=').append(blurQuality.key).append('\n')
+            append(KEY_BLOOM_QUALITY).append('=').append(bloomQuality.key).append('\n')
+            append(KEY_FILM_GRAIN).append('=').append(filmGrain.key).append('\n')
+            append(KEY_PARTICLE_DENSITY).append('=').append(particleDensity.pct).append('\n')
+            append(KEY_VISUAL_MODE).append('=').append(visualMode.key).append('\n')
+            append(KEY_CRISP_TEXTURES).append('=').append(crispTextures).append('\n')
         }
         try {
             val out = File(dir, "game-settings.txt")
@@ -182,6 +356,7 @@ class SettingsStore(context: Context) {
         const val KEY_AUTO_PUSH = "auto_push"
         const val KEY_PERF_OVERLAY = "perf_overlay"
         const val KEY_PERF_OVERLAY_MODE = "perf_overlay_mode"
+        const val KEY_PERF_LOG = "perf_log"
         const val MODE_MINIMAL = "minimal"
         const val MODE_DETAILED = "detailed"
         const val KEY_SKIP_INTRO = "skip_intro"
@@ -189,5 +364,17 @@ class SettingsStore(context: Context) {
         const val KEY_SHOW_TOP_HUD = "dualscreen_show_top_hud"
         const val KEY_WIDE_ASPECT = "wide_aspect"
         const val KEY_DIRECT_PRESENT = "direct_present"
+        const val KEY_PORTING_PROFILE = "porting_profile"
+        const val KEY_PERF_BOOST = "perf_boost"
+        const val KEY_WORLD_SCALE = "world_scale"
+        const val KEY_SHADER_QUALITY = "shader_quality"
+        const val KEY_TARGET_FPS = "target_fps"
+        const val KEY_RENDER_SHORT_SIDE = "render_short_side"
+        const val KEY_BLUR_QUALITY = "blur_quality"
+        const val KEY_BLOOM_QUALITY = "bloom_quality"
+        const val KEY_FILM_GRAIN = "film_grain"
+        const val KEY_PARTICLE_DENSITY = "particle_density"
+        const val KEY_VISUAL_MODE = "visual_mode"
+        const val KEY_CRISP_TEXTURES = "crisp_textures"
     }
 }

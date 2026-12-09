@@ -117,6 +117,13 @@ jobs:
       # plus ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS.
       # Back release.jks up somewhere safe: losing it means never being able to
       # ship an update to anyone who installed this app.
+      - name: Cache dry-run signing key
+        if: inputs.dry_run == true
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache/dry-run-keystore
+          key: dry-run-keystore-v1
+
       - name: Prepare signing key
         id: signing
         env:
@@ -127,11 +134,16 @@ jobs:
             echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
             echo "Using the configured release keystore."
           elif [[ "${{ inputs.dry_run }}" == "true" ]]; then
-            keytool -genkeypair -v -keystore "$RUNNER_TEMP/release.jks" \
-              -storepass android -keypass android -alias silksong \
-              -keyalg RSA -keysize 2048 -validity 30 \
-              -dname "CN=SilksongAndroid dry run, OU=CI, O=SilksongAndroid, C=US" >/dev/null
-            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret; generated a throwaway key. Fine for a dry run, never for a release."
+            CACHED_JKS=".ci-cache/dry-run-keystore/release.jks"
+            if [[ ! -f "$CACHED_JKS" ]]; then
+              mkdir -p "$(dirname "$CACHED_JKS")"
+              keytool -genkeypair -v -keystore "$CACHED_JKS" \
+                -storepass android -keypass android -alias silksong \
+                -keyalg RSA -keysize 2048 -validity 3650 \
+                -dname "CN=SilksongAndroid dry run, OU=CI, O=SilksongAndroid, C=US" >/dev/null
+            fi
+            cp "$CACHED_JKS" "$RUNNER_TEMP/release.jks"
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret; using cached dry-run key. Fine for a dry run, never for a release."
           else
             echo "::error::No ANDROID_KEYSTORE_BASE64 secret. A published APK needs a stable signing key or nobody can update in place. See the comment in this workflow."
             exit 1

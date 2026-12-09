@@ -87,6 +87,7 @@ internal static class Program
 
         return args[0] switch
         {
+            "batch" when args.Length >= 2 => RunBatch(args[1]),
             "set-unity-version" when args.Length >= 3 => SetUnityVersion(args[1], args[2]),
             "set-graphics-apis" when args.Length >= 3 => SetGraphicsApis(args[1], args[2]),
             "set-build-version" when args.Length >= 3 => SetBuildVersion(args[1], args[2]),
@@ -97,6 +98,34 @@ internal static class Program
             "shader-report" when args.Length >= 2 => ShaderReport(args[1]),
             _ => Usage(),
         };
+    }
+
+    // Runs multiple tab-separated surgery commands inside a single .NET process,
+    // avoiding ~1.1s per-invocation runtime startup & classdata reload overhead
+    // when PlayerImage normalizes multiple top-level asset files in sequence.
+    static int RunBatch(string manifestPath)
+    {
+        if (!File.Exists(manifestPath))
+        {
+            Console.Error.WriteLine($"batch manifest not found: {manifestPath}");
+            return 2;
+        }
+        int lineNo = 0;
+        foreach (var raw in File.ReadLines(manifestPath))
+        {
+            lineNo++;
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            var parts = line.Split('\t');
+            if (parts.Length == 0 || parts[0] == "batch") continue;
+            int rc = Run(parts);
+            if (rc != 0)
+            {
+                Console.Error.WriteLine($"batch line {lineNo} failed (exit {rc}): {parts[0]}");
+                return rc;
+            }
+        }
+        return 0;
     }
 
     // Retargets an entire bundle tree in one process.

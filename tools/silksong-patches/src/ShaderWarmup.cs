@@ -42,11 +42,17 @@ public class ShaderWarmup : MonoBehaviour
         Debug.Log("[ShaderWarmup] registered");
     }
 
+    static readonly System.Collections.Generic.HashSet<string> _warmedScenes =
+        new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
+
     void OnEnable() => SceneManager.sceneLoaded += OnSceneLoaded;
     void OnDisable() => SceneManager.sceneLoaded -= OnSceneLoaded;
 
     void OnSceneLoaded(Scene s, LoadSceneMode m)
     {
+        if (SilksongPatches.Settings.GetBool("perf_log", false))
+            Debug.Log($"[BENCH] scene_loaded={s.name} t_ms={(long)(Time.realtimeSinceStartup * 1000f)}");
+        if (!_warmedScenes.Add(s.name)) return;
         StartCoroutine(WarmAfterFrame(s.name));
     }
 
@@ -59,10 +65,13 @@ public class ShaderWarmup : MonoBehaviour
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Shader.WarmupAllShaders();
         var ms = sw.ElapsedMilliseconds;
-        // Only log when it took something noticeable — quiet
-        // by default so the on-screen log panel + logcat aren't
-        // spammed with "0ms" lines after the first warmup
-        // pre-builds everything.
+        bool bench = SilksongPatches.Settings.GetBool("perf_log", false);
+        // Only log when it took something noticeable (or when perf_log
+        // benchmark logging is active) — quiet by default so the on-screen
+        // log panel + logcat aren't spammed with "0ms" lines after the first
+        // warmup pre-builds everything.
+        if (bench)
+            Debug.Log($"[BENCH] shader_warmup={sceneName} ms={ms}");
         if (ms > 20)
             Debug.Log($"[ShaderWarmup] {sceneName}: WarmupAllShaders {ms}ms");
     }
