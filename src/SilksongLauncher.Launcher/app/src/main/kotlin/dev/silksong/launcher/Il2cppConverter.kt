@@ -173,11 +173,19 @@ object Il2cppConverter {
      * build. An assembly of ours that is missing from the staged set counts as
      * stale for the same reason: that is exactly what an upgrade looks like.
      */
+    private fun fgsMarker(root: File) = File(root, "il2cpp-fgs")
+
     fun isStale(
         root: File,
         mods: File? = null,
         assets: android.content.res.AssetManager? = null,
+        profile: SettingsStore.PortingProfile? = null,
     ): Boolean {
+        if (profile != null) {
+            val wantFgs = if (profile != SettingsStore.PortingProfile.MAX_OPT) "1" else "0"
+            val haveFgs = runCatching { fgsMarker(root).readText().trim() }.getOrNull()
+            if (haveFgs != null && haveFgs != wantFgs) return true
+        }
         if (mods != null && Mods.isConversionStale(mods, root, assets)) return true
         val ours = listOf(PackageCompiler.patchAssembly(root), PackageCompiler.ioAssembly(root)) +
             PackageCompiler.shimAssemblies(root)
@@ -321,7 +329,9 @@ object Il2cppConverter {
             // ~230 MB of dispatch tables by ~50-65% on Silksong.
             argv += "--generics-option=EnableFullSharing"
         }
-        LauncherLog.log("il2cpp profile=${profile.key} assemblies=${assemblies.size} fullGenericSharing=${profile != SettingsStore.PortingProfile.MAX_OPT}")
+        val wantFgs = if (profile != SettingsStore.PortingProfile.MAX_OPT) "1" else "0"
+        BuildInstallation.writeAtomic(fgsMarker(root), wantFgs)
+        LauncherLog.log("il2cpp profile=${profile.key} assemblies=${assemblies.size} fullGenericSharing=${wantFgs == "1"}")
 
         val expected = expectedSources(root)
         val log = File(root, "convert.log")

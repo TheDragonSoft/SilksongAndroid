@@ -1106,7 +1106,7 @@ class SetupActivity : Activity() {
                 val portingProfile = SettingsStore(this@SetupActivity).portingProfile
                 val mods = Mods.dir(this@SetupActivity)
                 withContext(Dispatchers.IO) { Mods.ensure(mods) }
-                if (!Il2cppConverter.isPresent(out) || Il2cppConverter.isStale(out, mods, assets)) {
+                if (!Il2cppConverter.isPresent(out) || Il2cppConverter.isStale(out, mods, assets, portingProfile)) {
                     benchStage("il2cpp_convert") {
                         Il2cppConverter.convert(unity, depot, this@SetupActivity, out, mods, assets, portingProfile)
                             .collect { setBusy(true, it.step, it.fraction, it.detail) }

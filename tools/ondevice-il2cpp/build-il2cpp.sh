@@ -410,8 +410,8 @@ compile_all() {
 
         if command -v awk >/dev/null 2>&1; then
             ls obj/"$prefix"*.o 2>/dev/null > obj/.have_objs
-            failed=$(awk -v prefix="$prefix" -v tree="$tree/" '
-                NR==FNR { have[$0]=1; next }
+            failed=$(awk -v f1="obj/.have_objs" -v prefix="$prefix" -v tree="$tree/" '
+                FILENAME == f1 { have[$0]=1; next }
                 {
                     rel = $0
                     if (index(rel, tree) == 1) rel = substr(rel, length(tree) + 1)
@@ -561,7 +561,7 @@ echo "  objects: $(ls obj/br_*.o 2>/dev/null | wc -l)  $(( $(date +%s)-T2d ))s"
 stale=0
 if command -v awk >/dev/null 2>&1; then
     ls obj/g*.o obj/c*.o obj/r*.o 2>/dev/null > obj/.cur_objs
-    awk 'NR==FNR { keep[$0]=1; next } !($0 in keep) { print }' obj/.objs obj/.cur_objs > obj/.stale_objs
+    awk -v f1="obj/.objs" 'FILENAME == f1 { keep[$0]=1; next } !($0 in keep) { print }' obj/.objs obj/.cur_objs > obj/.stale_objs
     stale=$(wc -l < obj/.stale_objs)
     [ "$stale" -gt 0 ] && xargs rm -f < obj/.stale_objs
     rm -f obj/.cur_objs obj/.stale_objs

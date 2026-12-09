@@ -895,7 +895,9 @@ public class GameActivity extends PlayerActivity
     private DirectPresent directPresent;
     // Android ADPF PerformanceHintManager session (API 31+), kept as Object so
     // the class loads cleanly on older Android versions (minSdk 26).
+    private static final Object adpfLock = new Object();
     private static volatile Object adpfSession;
+    private static volatile int adpfGen;
     private static volatile long adpfTargetNanos = 11_111_111L;
     private volatile boolean adpfEnabled;
     private int requestedTargetFps;
@@ -991,6 +993,11 @@ public class GameActivity extends PlayerActivity
         if (!adpfEnabled || Build.VERSION.SDK_INT < 31) return;
         final int hz = requestedTargetFps > 0 ? requestedTargetFps : Math.max(30, Math.round(targetHz));
         adpfTargetNanos = 1_000_000_000L / hz;
+        final int gen;
+        synchronized (adpfLock)
+        {
+            gen = ++adpfGen;
+        }
         Thread t = new Thread(new Runnable()
         {
             @Override public void run()
@@ -999,20 +1006,27 @@ public class GameActivity extends PlayerActivity
                 {
                     // Wait briefly for UnityMain and UnityGfxDeviceW threads to spawn.
                     Thread.sleep(1500);
+                    if (adpfGen != gen) return;
                     int[] tids = findUnityThreadIds();
-                    if (tids.length == 0) tids = new int[] { android.os.Process.myTid() };
+                    if (tids.length == 0) return;
                     android.os.PerformanceHintManager mgr =
                         getSystemService(android.os.PerformanceHintManager.class);
                     if (mgr == null) return;
-                    closeAdpfSession();
                     android.os.PerformanceHintManager.Session session =
                         mgr.createHintSession(tids, adpfTargetNanos);
-                    if (session != null)
+                    if (session == null) return;
+                    synchronized (adpfLock)
                     {
+                        if (adpfGen != gen)
+                        {
+                            try { session.close(); } catch (Throwable ignored) { }
+                            return;
+                        }
+                        closeAdpfSessionLocked();
                         adpfSession = session;
-                        android.util.Log.i(TAG, "ADPF PerformanceHintSession active: "
-                            + tids.length + " threads, target=" + (adpfTargetNanos / 1_000_000.0) + "ms (" + hz + "Hz)");
                     }
+                    android.util.Log.i(TAG, "ADPF PerformanceHintSession active: "
+                        + tids.length + " threads, target=" + (adpfTargetNanos / 1_000_000.0) + "ms (" + hz + "Hz)");
                 }
                 catch (Throwable t2)
                 {
@@ -1056,6 +1070,15 @@ public class GameActivity extends PlayerActivity
     }
 
     private static void closeAdpfSession()
+    {
+        synchronized (adpfLock)
+        {
+            adpfGen++;
+            closeAdpfSessionLocked();
+        }
+    }
+
+    private static void closeAdpfSessionLocked()
     {
         Object s = adpfSession;
         adpfSession = null;
@@ -1129,8 +1152,7 @@ public class GameActivity extends PlayerActivity
         super.onCreate(savedInstanceState);
         boot("created");
         directPresent = DirectPresent.create(this);
-        float panelHz = applyPreferredRefreshRate();
-        startAdpfSessionAsync(panelHz);
+        applyPreferredRefreshRate();
         // Draw into the cutout/waterfall region as well; the game already
         // expects to own the whole panel.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
