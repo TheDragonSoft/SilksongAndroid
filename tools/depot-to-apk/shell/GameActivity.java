@@ -889,6 +889,27 @@ public class GameActivity extends PlayerActivity
         java.io.File f = extFile(ALIVE);
         if (f != null) f.delete();
         super.onStop();
+        if (localSaveSync)
+        {
+            final android.content.Context appCtx = getApplicationContext();
+            Thread t = new Thread(new Runnable()
+            {
+                @Override public void run()
+                {
+                    try
+                    {
+                        Class.forName("dev.silksong.launcher.LocalSaveSync")
+                            .getMethod("syncAfterGame", android.content.Context.class)
+                            .invoke(null, appCtx);
+                    }
+                    catch (Throwable err)
+                    {
+                        android.util.Log.w(TAG, "local save sync onStop failed: " + err);
+                    }
+                }
+            }, "local-save-sync");
+            t.start();
+        }
     }
 
     // Null when the launcher setting is off; see DirectPresent.
@@ -900,11 +921,13 @@ public class GameActivity extends PlayerActivity
     private static volatile int adpfGen;
     private static volatile long adpfTargetNanos = 11_111_111L;
     private volatile boolean adpfEnabled;
+    private volatile boolean localSaveSync = true;
     private int requestedTargetFps;
 
     private void readPerfSettings()
     {
         adpfEnabled = true;
+        localSaveSync = true;
         requestedTargetFps = 0;
         java.io.File f = extFile("game-settings.txt");
         if (f == null || !f.isFile()) return;
@@ -921,6 +944,7 @@ public class GameActivity extends PlayerActivity
                 String k = line.substring(0, eq).trim();
                 String v = line.substring(eq + 1).trim();
                 if (k.equals("perf_boost")) adpfEnabled = !v.equalsIgnoreCase("false");
+                else if (k.equals("local_save_sync")) localSaveSync = !v.equalsIgnoreCase("false");
                 else if (k.equals("target_fps"))
                 {
                     try { requestedTargetFps = Integer.parseInt(v); } catch (Exception ignored) { }

@@ -28,6 +28,8 @@
     <string name="settings_auto_pull_subtitle">Download newer cloud saves right before the game starts.</string>
     <string name="settings_auto_push">Upload cloud saves after playing</string>
     <string name="settings_auto_push_subtitle">Upload changed local saves when you return from the game.</string>
+    <string name="settings_local_save_sync">Sync saves to Documents/SilksongSaves</string>
+    <string name="settings_local_save_sync_subtitle">Mirror saves to a public folder so Syncthing or other apps can sync them without root. Survives uninstalls.</string>
     <string name="settings_perf_overlay">In-game perf overlay</string>
     <string name="settings_perf_overlay_subtitle">Minimal shows FPS. Detailed adds CPU and GPU load, RAM and battery.</string>
     <!-- Order matches SettingsStore.PerfOverlayMode. -->

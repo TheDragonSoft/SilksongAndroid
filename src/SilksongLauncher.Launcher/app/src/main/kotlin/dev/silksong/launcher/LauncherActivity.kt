@@ -137,6 +137,9 @@ class LauncherActivity : Activity() {
         btnLaunch.setOnClickListener { onLaunchClicked() }
 
         showLaunchPanel()
+        if (settings.localSaveSync) {
+            uiScope.launch(Dispatchers.IO) { LocalSaveSync.syncAfterGame(this@LauncherActivity) }
+        }
     }
 
     override fun onDestroy() {
@@ -159,6 +162,9 @@ class LauncherActivity : Activity() {
         // Settings + coming back doesn't trigger a push.
         if (returningFromGame) {
             returningFromGame = false
+            if (settings.localSaveSync) {
+                uiScope.launch(Dispatchers.IO) { LocalSaveSync.syncAfterGame(this@LauncherActivity) }
+            }
             maybeAutoPush()
         }
     }
@@ -267,6 +273,9 @@ class LauncherActivity : Activity() {
                 CloudSync.pullItems(this@LauncherActivity, c, analysis.toDownload + analysis.conflicts).collect { }
             } else {
                 CloudSync.pullItems(this@LauncherActivity, c, analysis.toDownload).collect { }
+            }
+            if (settings.localSaveSync) {
+                withContext(Dispatchers.IO) { LocalSaveSync.syncAfterGame(this@LauncherActivity) }
             }
             return true
         } catch (t: Throwable) {
@@ -631,6 +640,23 @@ class LauncherActivity : Activity() {
             // is the moment the game will read them, so it is the moment they
             // cannot be stale.
             settings.exportForGame(this)
+            if (settings.localSaveSync) {
+                btnLaunch.isEnabled = false
+                uiScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { LocalSaveSync.syncBeforeGame(this@LauncherActivity) }
+                        SaveDir.prepare(this@LauncherActivity)
+                        returningFromGame = true
+                        startActivity(intent)
+                    } catch (t: Throwable) {
+                        returningFromGame = false
+                        LauncherLog.log("Failed to launch game: ${t.message}")
+                    } finally {
+                        btnLaunch.isEnabled = true
+                    }
+                }
+                return
+            }
             // Same reason, and the more important one: this is the last moment
             // before the engine owns the save directory. See SaveDir -- the
             // game promotes a stranded save temp over the real save without
