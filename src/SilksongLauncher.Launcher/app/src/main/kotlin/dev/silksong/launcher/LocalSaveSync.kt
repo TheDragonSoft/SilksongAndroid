@@ -1,24 +1,30 @@
-// LocalSaveSync — two-way mirror between the game's private save folder
-// (<externalFilesDir>/default) and a user-accessible public folder
-// (/storage/emulated/0/Documents/SilksongSaves) so Syncthing, FolderSync,
-// or USB file managers can sync saves without root or Shizuku.
+// LocalSaveSync — three-way hash-tracked mirror between the game's private save
+// folder (<externalFilesDir>/default) and /storage/emulated/0/Documents/SilksongSaves
+// so Syncthing or other sync apps can sync saves without root or Shizuku.
 //
-// Silksong still reads/writes its normal app-private save dir during play,
-// preventing mid-save collisions with background sync apps. Writes into the
-// public folder use Syncthing's built-in ignored temp prefix (.syncthing.*.tmp)
-// and atomic rename so Syncthing never observes a half-written file.
+// Silksong keeps reading/writing its normal app-private SaveDir during play,
+// preventing mid-save collisions with background sync apps. A cross-process
+// FileChannel lock serializes :launcher and the main GameActivity process,
+// unique `.syncthing.*.tmp` temp names + fd.sync() prevent partial/colliding
+// writes, and a SHA-256 sync manifest prevents FUSE setLastModified() failures
+// or clock skew from silently rolling back newer saves.
 
 package dev.silksong.launcher
 
 import android.content.Context
 import android.os.Environment
+import android.os.Process
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.security.MessageDigest
 
 object LocalSaveSync {
 
     private const val DIR_NAME = "SilksongSaves"
+    private const val LOCK_FILE = ".local-save-sync.lock"
+    private const val STATE_FILE = ".local-save-sync.state"
 
     @Suppress("DEPRECATION")
     @JvmStatic
@@ -29,27 +35,30 @@ object LocalSaveSync {
 
     /**
      * Two-way sync right before the game launches:
-     * - Pulls newer saves from Documents/SilksongSaves into SaveDir (with a safety backup).
-     * - Seeds/pushes newer internal saves out to Documents/SilksongSaves.
+     * Pulls newer/changed saves from Documents/SilksongSaves into SaveDir (with
+     * backups) and pushes newer/changed internal saves out.
      */
     @JvmStatic
     fun syncBeforeGame(context: Context) {
-        sync(context, allowPull = true)
+        sync(context.applicationContext, allowPull = true)
     }
 
     /**
-     * One-way push after the game pauses/exits:
-     * Copies any changed/newer internal saves out to Documents/SilksongSaves.
+     * One-way push after the game pauses/exits (or right after a Steam Cloud pull):
+     * Copies changed/newer internal saves out to Documents/SilksongSaves.
      * Never overwrites internal saves while the game process may still be alive.
      */
     @JvmStatic
     fun syncAfterGame(context: Context) {
-        sync(context, allowPull = false)
+        sync(context.applicationContext, allowPull = false)
     }
 
     @Synchronized
     private fun sync(context: Context, allowPull: Boolean) {
-        if (!DepotLocation.hasPermission(context)) return
+        if (!DepotLocation.hasPermission(context)) {
+            LauncherLog.log("LocalSaveSync: skipped (storage permission not granted)")
+            return
+        }
         try {
             val internal = SaveDir.of(context)
             val external = externalDir()
@@ -58,137 +67,223 @@ object LocalSaveSync {
                 LauncherLog.log("LocalSaveSync: could not create ${external.absolutePath}")
                 return
             }
-            var pulled = 0
-            var pushed = 0
 
-            val (p1, u1) = syncDir(internal, external, allowPull, isRestoreDir = false)
-            pulled += p1
-            pushed += u1
-
-            val subNames = listOf(internal, external)
-                .flatMap { it.listFiles().orEmpty().toList() }
-                .filter { it.isDirectory && isRestorePointsDir(it.name) }
-                .map { it.name }
-                .toSet()
-            for (sub in subNames) {
-                val (p2, u2) = syncDir(File(internal, sub), File(external, sub), allowPull, isRestoreDir = true)
-                pulled += p2
-                pushed += u2
-            }
-
-            if (pulled > 0 || pushed > 0) {
-                LauncherLog.log("LocalSaveSync: pulled=$pulled pushed=$pushed (${external.absolutePath})")
+            // Cross-process lock: GameActivity (main process) and LauncherActivity
+            // (:launcher) can trigger sync concurrently during activity transitions.
+            RandomAccessFile(File(internal, LOCK_FILE), "rw").use { raf ->
+                raf.channel.lock().use {
+                    syncLocked(internal, external, allowPull)
+                }
             }
         } catch (t: Throwable) {
             LauncherLog.log("LocalSaveSync: failed", t)
         }
     }
 
-    private fun syncDir(
-        internal: File,
-        external: File,
-        allowPull: Boolean,
-        isRestoreDir: Boolean,
-    ): Pair<Int, Int> {
-        val intFiles = internal.listFiles().orEmpty()
-            .filter { it.isFile && isEligibleFile(it.name, isRestoreDir) }
-            .associateBy { it.name }
-        val extFiles = external.listFiles().orEmpty()
-            .filter { it.isFile && isEligibleFile(it.name, isRestoreDir) }
-            .associateBy { it.name }
+    private fun syncLocked(internal: File, external: File, allowPull: Boolean) {
+        val stateFile = File(internal, STATE_FILE)
+        val base = loadState(stateFile)
+        val nextBase = base.toMutableMap()
+        val bakInt = File(internal, ".pre-sync-bak")
+        val bakExt = File(internal, ".pre-sync-bak-ext")
+        val bakDel = File(internal, ".pre-sync-bak-deleted")
 
+        val intMap = collectFiles(internal)
+        val extMap = collectFiles(external)
         var pulled = 0
         var pushed = 0
-        for (name in (intFiles.keys + extFiles.keys)) {
-            val intF = intFiles[name]
-            val extF = extFiles[name]
+        var deleted = 0
+
+        for (rel in (intMap.keys + extMap.keys).sorted()) {
+            val intF = intMap[rel]
+            val extF = extMap[rel]
+            val baseH = base[rel]
+            val intH = intF?.takeIf { it.length() > 0L }?.let(::sha256)
+            val extH = extF?.takeIf { it.length() > 0L }?.let(::sha256)
+
             when {
-                intF == null && extF != null -> {
-                    if (allowPull && extF.length() > 0L) {
-                        if (copyAtomic(extF, File(internal, name), backupDir = null)) pulled++
+                intH != null && extH != null -> {
+                    when {
+                        intH == extH -> nextBase[rel] = intH
+                        baseH != null && intH == baseH && extH != baseH -> {
+                            // Only external changed since last sync.
+                            if (allowPull && copyAtomic(extF, intF, bakInt)) {
+                                nextBase[rel] = extH
+                                pulled++
+                            }
+                        }
+                        baseH != null && extH == baseH && intH != baseH -> {
+                            // Only internal changed since last sync.
+                            if (copyAtomic(intF, extF, bakExt)) {
+                                nextBase[rel] = intH
+                                pushed++
+                            }
+                        }
+                        else -> {
+                            // Both changed or first-time unseen mismatch: newer mtime wins,
+                            // backing up the overwritten side so nothing is ever lost.
+                            if (allowPull && extF.lastModified() > intF.lastModified()) {
+                                if (copyAtomic(extF, intF, bakInt)) {
+                                    nextBase[rel] = extH
+                                    pulled++
+                                }
+                            } else if (intF.lastModified() >= extF.lastModified()) {
+                                if (copyAtomic(intF, extF, bakExt)) {
+                                    nextBase[rel] = intH
+                                    pushed++
+                                }
+                            }
+                        }
                     }
                 }
-                extF == null && intF != null -> {
-                    if (intF.length() > 0L) {
-                        if (copyAtomic(intF, File(external, name), backupDir = null)) pushed++
+                intH != null && extF == null -> {
+                    if (allowPull && baseH != null && baseH == intH) {
+                        // Previously synced, untouched internally, deleted externally.
+                        backupFile(intF, bakDel)
+                        if (intF.delete()) {
+                            nextBase.remove(rel)
+                            deleted++
+                        }
+                    } else if (copyAtomic(intF, File(external, rel), bakExt)) {
+                        nextBase[rel] = intH
+                        pushed++
                     }
                 }
-                intF != null && extF != null -> {
-                    if (filesEqual(intF, extF)) continue
-                    val extM = extF.lastModified()
-                    val intM = intF.lastModified()
-                    if (allowPull && extM > intM && extF.length() > 0L) {
-                        val bak = if (!isRestoreDir) File(internal, ".pre-sync-bak") else null
-                        if (copyAtomic(extF, intF, backupDir = bak)) pulled++
-                    } else if (intM > extM && intF.length() > 0L) {
-                        if (copyAtomic(intF, extF, backupDir = null)) pushed++
+                extH != null && intF == null -> {
+                    if (baseH != null && baseH == extH) {
+                        // Previously synced, untouched externally, deleted internally.
+                        backupFile(extF, bakDel)
+                        if (extF.delete()) {
+                            nextBase.remove(rel)
+                            deleted++
+                        }
+                    } else if (allowPull && copyAtomic(extF, File(internal, rel), bakInt)) {
+                        nextBase[rel] = extH
+                        pulled++
                     }
                 }
             }
         }
-        return pulled to pushed
+
+        // Prune manifest entries that no longer exist on either side.
+        val present = intMap.keys + extMap.keys
+        nextBase.keys.retainAll(present)
+        if (nextBase != base) saveState(stateFile, nextBase)
+
+        if (pulled > 0 || pushed > 0 || deleted > 0) {
+            LauncherLog.log("LocalSaveSync: pulled=$pulled pushed=$pushed deleted=$deleted (${external.absolutePath})")
+        }
+    }
+
+    private fun collectFiles(root: File): Map<String, File> {
+        val out = LinkedHashMap<String, File>()
+        for (f in root.listFiles().orEmpty()) {
+            if (f.isFile && isEligibleFile(f.name)) {
+                out[f.name] = f
+            } else if (f.isDirectory && isRestorePointsDir(f.name)) {
+                for (sub in f.listFiles().orEmpty()) {
+                    if (sub.isFile && isEligibleFile(sub.name)) {
+                        out["${f.name}/${sub.name}"] = sub
+                    }
+                }
+            }
+        }
+        return out
     }
 
     private fun isRestorePointsDir(name: String): Boolean =
         name.startsWith("Restore_Points") && name.length <= 20 && !name.startsWith(".")
 
-    private fun isEligibleFile(name: String, isRestoreDir: Boolean): Boolean {
+    private fun isEligibleFile(name: String): Boolean {
         if (name.startsWith(".") || name.endsWith(".new") || name.endsWith(".tmp") || name.endsWith(".part")) {
             return false
         }
         if (name.contains("sync-conflict", ignoreCase = true)) return false
-        return if (isRestoreDir) {
-            name.endsWith(".dat") && name.contains("restoreData", ignoreCase = true)
-        } else {
-            name == "shared.dat" ||
-                name == "shared.dat.bak" ||
-                (name.startsWith("user") && (name.endsWith(".dat") || name.contains(".dat.bak")))
-        }
+        return name == "shared.dat" ||
+            name == "shared.dat.bak" ||
+            (name.endsWith(".dat") && name.contains("restoreData", ignoreCase = true)) ||
+            (name.startsWith("user") && (name.endsWith(".dat") || name.contains(".dat.bak")))
     }
 
-    private fun filesEqual(a: File, b: File): Boolean {
-        if (a.length() != b.length()) return false
-        val bufA = ByteArray(16384)
-        val bufB = ByteArray(16384)
-        return FileInputStream(a).use { ia ->
-            FileInputStream(b).use { ib ->
-                while (true) {
-                    val na = ia.read(bufA)
-                    val nb = ib.read(bufB)
-                    if (na != nb) return false
-                    if (na <= 0) return true
-                    for (i in 0 until na) if (bufA[i] != bufB[i]) return false
-                }
-                @Suppress("UNREACHABLE_CODE")
-                true
+    private fun sha256(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(16384)
+        FileInputStream(file).use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                md.update(buf, 0, n)
             }
         }
+        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun copyAtomic(src: File, dst: File, backupDir: File?): Boolean {
+    private fun loadState(file: File): Map<String, String> =
+        if (!file.isFile) emptyMap()
+        else runCatching {
+            file.readLines().mapNotNull { line ->
+                val eq = line.indexOf('=')
+                if (eq <= 0) null else line.substring(0, eq) to line.substring(eq + 1)
+            }.toMap()
+        }.getOrDefault(emptyMap())
+
+    private fun saveState(file: File, map: Map<String, String>) {
+        val tmp = File(file.parentFile ?: return, "${file.name}.${Process.myPid()}.tmp")
+        try {
+            FileOutputStream(tmp).use { out ->
+                val text = map.entries.sortedBy { it.key }.joinToString("\n") { "${it.key}=${it.value}" }
+                out.write(text.toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(file)) {
+                file.delete()
+                if (!tmp.renameTo(file)) tmp.delete()
+            }
+        } catch (_: Throwable) {
+            tmp.delete()
+        }
+    }
+
+    private fun backupFile(src: File, backupDir: File) {
+        if (!src.isFile || src.length() <= 0L) return
+        runCatching {
+            backupDir.mkdirs()
+            src.copyTo(File(backupDir, src.name), overwrite = true)
+        }
+    }
+
+    private fun copyAtomic(src: File, dst: File, backupDir: File): Boolean {
         val parent = dst.parentFile ?: return false
         if (!parent.isDirectory && !parent.mkdirs()) return false
-        if (backupDir != null && dst.isFile && dst.length() > 0L) {
-            runCatching {
-                backupDir.mkdirs()
-                dst.copyTo(File(backupDir, dst.name), overwrite = true)
-            }
-        }
-        // Syncthing ignores `.syncthing.*.tmp` automatically without needing .stignore.
-        val tmp = File(parent, ".syncthing.${dst.name}.tmp")
+        if (dst.isFile && dst.length() > 0L) backupFile(dst, backupDir)
+
+        // Unique temp matching Syncthing's built-in ignored `.syncthing.*.tmp` pattern.
+        val tag = "${Process.myPid()}-${System.nanoTime()}"
+        val tmp = File(parent, ".syncthing.${dst.name}.silksong-$tag.tmp")
         return try {
             FileInputStream(src).use { input ->
-                FileOutputStream(tmp).use { output -> input.copyTo(output, 16384) }
+                FileOutputStream(tmp).use { output ->
+                    input.copyTo(output, 16384)
+                    output.fd.sync()
+                }
             }
-            if (dst.exists() && !tmp.renameTo(dst)) {
-                dst.delete()
-                if (!tmp.renameTo(dst)) {
+            if (!tmp.renameTo(dst)) {
+                if (dst.exists()) {
+                    val old = File(parent, ".syncthing.${dst.name}.old-$tag.tmp")
+                    if (!dst.renameTo(old)) {
+                        tmp.delete()
+                        return false
+                    }
+                    if (!tmp.renameTo(dst)) {
+                        old.renameTo(dst)
+                        tmp.delete()
+                        return false
+                    }
+                    old.delete()
+                } else {
                     tmp.delete()
                     return false
                 }
-            } else if (!dst.exists() && !tmp.renameTo(dst)) {
-                tmp.delete()
-                return false
             }
             dst.setLastModified(src.lastModified())
             true

@@ -886,22 +886,30 @@ public class GameActivity extends PlayerActivity
     @Override protected void onStop()
     {
         boot("stopped");
-        if (localSaveSync)
-        {
-            try
-            {
-                Class.forName("dev.silksong.launcher.LocalSaveSync")
-                    .getMethod("syncAfterGame", android.content.Context.class)
-                    .invoke(null, this);
-            }
-            catch (Throwable t)
-            {
-                android.util.Log.w(TAG, "local save sync onStop failed: " + t);
-            }
-        }
         java.io.File f = extFile(ALIVE);
         if (f != null) f.delete();
         super.onStop();
+        if (localSaveSync)
+        {
+            final android.content.Context appCtx = getApplicationContext();
+            Thread t = new Thread(new Runnable()
+            {
+                @Override public void run()
+                {
+                    try
+                    {
+                        Class.forName("dev.silksong.launcher.LocalSaveSync")
+                            .getMethod("syncAfterGame", android.content.Context.class)
+                            .invoke(null, appCtx);
+                    }
+                    catch (Throwable err)
+                    {
+                        android.util.Log.w(TAG, "local save sync onStop failed: " + err);
+                    }
+                }
+            }, "local-save-sync");
+            t.start();
+        }
     }
 
     // Null when the launcher setting is off; see DirectPresent.

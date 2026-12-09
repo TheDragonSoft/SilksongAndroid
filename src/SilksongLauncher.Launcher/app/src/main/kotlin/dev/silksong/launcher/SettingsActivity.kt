@@ -37,7 +37,12 @@ import android.widget.Switch
 
 class SettingsActivity : Activity() {
 
+    private companion object {
+        private const val REQ_LOCAL_SAVE_SYNC = 42
+    }
+
     private lateinit var settings: SettingsStore
+    private lateinit var swLocalSaveSync: Switch
     private val refreshSpinners = mutableListOf<() -> Unit>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,10 +90,18 @@ class SettingsActivity : Activity() {
 
         bindSwitch(R.id.sw_auto_pull, settings.autoPull, { "Settings: auto-pull → $it" }) { settings.autoPull = it }
         bindSwitch(R.id.sw_auto_push, settings.autoPush, { "Settings: auto-push → $it" }) { settings.autoPush = it }
-        bindSwitch(R.id.sw_local_save_sync, settings.localSaveSync,
-            { "Settings: external save folder sync → $it" }) {
-            settings.localSaveSync = it
-            if (it) Thread({ LocalSaveSync.syncBeforeGame(this) }, "local-save-sync").start()
+        swLocalSaveSync = bindSwitch(R.id.sw_local_save_sync,
+            settings.localSaveSync && DepotLocation.hasPermission(this),
+            { "Settings: external save folder sync → $it" }) { checked ->
+            if (!checked) {
+                settings.localSaveSync = false
+            } else if (DepotLocation.hasPermission(this)) {
+                settings.localSaveSync = true
+                val appCtx = applicationContext
+                Thread({ LocalSaveSync.syncBeforeGame(appCtx) }, "local-save-sync").start()
+            } else {
+                requestPermissions(DepotLocation.PERMISSIONS, REQ_LOCAL_SAVE_SYNC)
+            }
         }
         bindSwitch(R.id.sw_skip_intro, settings.skipIntro,
             { "Settings: skip intro → $it (takes effect on next game launch)" }) { settings.skipIntro = it }
@@ -151,6 +164,20 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (settings.importInGameOverrides(this)) refreshSpinners.forEach { it() }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_LOCAL_SAVE_SYNC) return
+        if (DepotLocation.hasPermission(this)) {
+            settings.localSaveSync = true
+            val appCtx = applicationContext
+            Thread({ LocalSaveSync.syncBeforeGame(appCtx) }, "local-save-sync").start()
+        } else {
+            settings.localSaveSync = false
+            swLocalSaveSync.isChecked = false
+            LauncherLog.log("Settings: external save folder sync denied (storage permission required)")
+        }
     }
 
     /**
