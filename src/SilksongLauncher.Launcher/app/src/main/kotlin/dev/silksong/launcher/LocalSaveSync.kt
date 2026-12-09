@@ -102,19 +102,19 @@ object LocalSaveSync {
             val extH = extF?.takeIf { it.length() > 0L }?.let(::sha256)
 
             when {
-                intH != null && extH != null -> {
+                intF != null && extF != null && intH != null && extH != null -> {
                     when {
                         intH == extH -> nextBase[rel] = intH
                         baseH != null && intH == baseH && extH != baseH -> {
                             // Only external changed since last sync.
-                            if (allowPull && copyAtomic(extF, intF, bakInt)) {
+                            if (allowPull && copyAtomic(extF, intF, bakInt, rel)) {
                                 nextBase[rel] = extH
                                 pulled++
                             }
                         }
                         baseH != null && extH == baseH && intH != baseH -> {
                             // Only internal changed since last sync.
-                            if (copyAtomic(intF, extF, bakExt)) {
+                            if (copyAtomic(intF, extF, bakExt, rel)) {
                                 nextBase[rel] = intH
                                 pushed++
                             }
@@ -123,12 +123,12 @@ object LocalSaveSync {
                             // Both changed or first-time unseen mismatch: newer mtime wins,
                             // backing up the overwritten side so nothing is ever lost.
                             if (allowPull && extF.lastModified() > intF.lastModified()) {
-                                if (copyAtomic(extF, intF, bakInt)) {
+                                if (copyAtomic(extF, intF, bakInt, rel)) {
                                     nextBase[rel] = extH
                                     pulled++
                                 }
                             } else if (intF.lastModified() >= extF.lastModified()) {
-                                if (copyAtomic(intF, extF, bakExt)) {
+                                if (copyAtomic(intF, extF, bakExt, rel)) {
                                     nextBase[rel] = intH
                                     pushed++
                                 }
@@ -136,28 +136,31 @@ object LocalSaveSync {
                         }
                     }
                 }
-                intH != null && extF == null -> {
-                    if (allowPull && baseH != null && baseH == intH) {
+                intF != null && intH != null && extF == null -> {
+                    if (baseH != null && baseH == intH) {
                         // Previously synced, untouched internally, deleted externally.
-                        backupFile(intF, bakDel)
-                        if (intF.delete()) {
-                            nextBase.remove(rel)
-                            deleted++
+                        // When !allowPull, defer deletion to syncBeforeGame rather than resurrecting it.
+                        if (allowPull) {
+                            backupFile(intF, bakDel, rel)
+                            if (intF.delete()) {
+                                nextBase.remove(rel)
+                                deleted++
+                            }
                         }
-                    } else if (copyAtomic(intF, File(external, rel), bakExt)) {
+                    } else if (copyAtomic(intF, File(external, rel), bakExt, rel)) {
                         nextBase[rel] = intH
                         pushed++
                     }
                 }
-                extH != null && intF == null -> {
+                extF != null && extH != null && intF == null -> {
                     if (baseH != null && baseH == extH) {
                         // Previously synced, untouched externally, deleted internally.
-                        backupFile(extF, bakDel)
+                        backupFile(extF, bakDel, rel)
                         if (extF.delete()) {
                             nextBase.remove(rel)
                             deleted++
                         }
-                    } else if (allowPull && copyAtomic(extF, File(internal, rel), bakInt)) {
+                    } else if (allowPull && copyAtomic(extF, File(internal, rel), bakInt, rel)) {
                         nextBase[rel] = extH
                         pulled++
                     }
@@ -244,18 +247,19 @@ object LocalSaveSync {
         }
     }
 
-    private fun backupFile(src: File, backupDir: File) {
+    private fun backupFile(src: File, backupDir: File, relPath: String) {
         if (!src.isFile || src.length() <= 0L) return
         runCatching {
-            backupDir.mkdirs()
-            src.copyTo(File(backupDir, src.name), overwrite = true)
+            val out = File(backupDir, relPath)
+            out.parentFile?.mkdirs()
+            src.copyTo(out, overwrite = true)
         }
     }
 
-    private fun copyAtomic(src: File, dst: File, backupDir: File): Boolean {
+    private fun copyAtomic(src: File, dst: File, backupDir: File, relPath: String): Boolean {
         val parent = dst.parentFile ?: return false
         if (!parent.isDirectory && !parent.mkdirs()) return false
-        if (dst.isFile && dst.length() > 0L) backupFile(dst, backupDir)
+        if (dst.isFile && dst.length() > 0L) backupFile(dst, backupDir, relPath)
 
         // Unique temp matching Syncthing's built-in ignored `.syncthing.*.tmp` pattern.
         val tag = "${Process.myPid()}-${System.nanoTime()}"
