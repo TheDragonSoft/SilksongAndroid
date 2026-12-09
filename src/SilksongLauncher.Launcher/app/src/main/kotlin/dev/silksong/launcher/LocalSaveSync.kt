@@ -65,7 +65,8 @@ object LocalSaveSync {
             pulled += p1
             pushed += u1
 
-            val subNames = (internal.listFiles().orEmpty() + external.listFiles().orEmpty())
+            val subNames = listOf(internal, external)
+                .flatMap { it.listFiles().orEmpty().toList() }
                 .filter { it.isDirectory && isRestorePointsDir(it.name) }
                 .map { it.name }
                 .toSet()
