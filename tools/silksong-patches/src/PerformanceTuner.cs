@@ -1146,13 +1146,27 @@ public class InGamePerfMenu : MonoBehaviour
                 if (existingOpts[i] is MonoBehaviour mb && mb.GetType() == _tMenuOptionHorizontal)
                 { templateOpt = mb; break; }
             if (templateOpt == null) return;
-            Transform rowParent = templateOpt.transform.parent;
+
+            // Climb to the row wrapper whose parent holds all sibling option rows (e.g. ParticleSetting inside Content).
+            Transform rowTemplate = templateOpt.transform;
+            while (rowTemplate.parent != null && rowTemplate.parent != advScreen.transform)
+            {
+                Transform p = rowTemplate.parent;
+                int siblingOpts = 0;
+                for (int c = 0; c < p.childCount; c++)
+                    if (p.GetChild(c).GetComponentInChildren(_tMenuOptionHorizontal, true) != null)
+                        siblingOpts++;
+                if (siblingOpts >= 2 || p.GetComponent<VerticalLayoutGroup>() != null)
+                    break;
+                rowTemplate = p;
+            }
+            Transform rowParent = rowTemplate.parent;
             if (rowParent == null) return;
 
             int insertIdx = 0;
-            for (int i = 0; i < existingOpts.Length; i++)
-                if (existingOpts[i] is Component c && c.transform.parent == rowParent)
-                    insertIdx = Mathf.Max(insertIdx, c.transform.GetSiblingIndex() + 1);
+            for (int c = 0; c < rowParent.childCount; c++)
+                if (rowParent.GetChild(c).GetComponentInChildren(_tMenuOptionHorizontal, true) != null)
+                    insertIdx = c + 1;
 
             var specs = new RowSpec[]
             {
@@ -1181,7 +1195,7 @@ public class InGamePerfMenu : MonoBehaviour
                     Getter = () => PerformanceTuner.BloomQuality,
                 },
                 new RowSpec {
-                    Key = "film_grain", Title = "FILM GRAIN",
+                    Key = "film_grain", Title = "IMAGE GRAIN",
                     Values = new[] { "clean", "default", "ultra_clean" },
                     Labels = new[] { "CLEAN", "DEFAULT", "ULTRA CLEAN" },
                     Getter = () => PerformanceTuner.FilmGrain,
@@ -1201,33 +1215,39 @@ public class InGamePerfMenu : MonoBehaviour
             for (int i = 0; i < specs.Length; i++)
             {
                 var spec = specs[i];
-                var clone = Instantiate(templateOpt.gameObject, rowParent, false);
+                var clone = Instantiate(rowTemplate.gameObject, rowParent, false);
                 clone.name = "AndroidPerf_" + spec.Key;
                 clone.transform.SetSiblingIndex(insertIdx + i);
 
                 if (_tMenuSetting != null)
-                {
-                    var ms = clone.GetComponent(_tMenuSetting);
-                    if (ms != null) DestroyImmediate(ms);
-                }
+                    foreach (var ms in clone.GetComponentsInChildren(_tMenuSetting, true))
+                        DestroyImmediate(ms);
                 if (_tAutoLocalize != null)
                     foreach (var loc in clone.GetComponentsInChildren(_tAutoLocalize, true))
                         DestroyImmediate(loc);
 
-                var opt = clone.GetComponent(_tMenuOptionHorizontal) as MonoBehaviour;
+                var opt = clone.GetComponentInChildren(_tMenuOptionHorizontal, true) as MonoBehaviour;
                 if (opt == null) continue;
 
                 Text optText = fOptText != null ? fOptText.GetValue(opt) as Text : null;
                 Text labelText = null;
-                foreach (var txt in clone.GetComponentsInChildren<Text>(true))
+                var allTexts = clone.GetComponentsInChildren<Text>(true);
+                foreach (var txt in allTexts)
                 {
                     if (txt == null || txt == optText) continue;
                     if (labelText == null) labelText = txt;
                     if (txt.name.IndexOf("Label", StringComparison.OrdinalIgnoreCase) >= 0) { labelText = txt; break; }
                 }
                 if (labelText != null) labelText.text = spec.Title;
+                foreach (var txt in allTexts)
+                {
+                    if (txt == null || txt == optText || txt == labelText) continue;
+                    txt.text = "";
+                    txt.gameObject.SetActive(false);
+                }
 
                 PerformanceTuner.SetField(opt, "menuSetting", null);
+                PerformanceTuner.SetField(opt, "descriptionText", null);
                 PerformanceTuner.SetField(opt, "localizeText", false);
                 PerformanceTuner.SetField(opt, "applySettingOn", 0);
                 PerformanceTuner.SetField(opt, "optionList", spec.Labels);
@@ -1237,16 +1257,16 @@ public class InGamePerfMenu : MonoBehaviour
                 if (mSetOpt != null) try { mSetOpt.Invoke(opt, new object[] { curIdx }); } catch { }
                 if (optText != null && curIdx >= 0 && curIdx < spec.Labels.Length) optText.text = spec.Labels[curIdx];
 
-                clone.AddComponent<LivePerfOptionWatcher>()
-                     .Init(opt, _tMenuOptionHorizontal, spec.Key, spec.Values, spec.Labels, spec.Getter, optText);
+                opt.gameObject.AddComponent<LivePerfOptionWatcher>()
+                   .Init(opt, _tMenuOptionHorizontal, spec.Key, spec.Values, spec.Labels, spec.Getter, optText);
 
-                var sel = clone.GetComponent<Selectable>();
+                var sel = opt.GetComponent<Selectable>();
                 if (sel != null) addedSelectables.Add(sel);
             }
 
             var optRows = new List<RectTransform>();
             for (int c = 0; c < rowParent.childCount; c++)
-                if (rowParent.GetChild(c) is RectTransform ch && ch.GetComponent(_tMenuOptionHorizontal) != null)
+                if (rowParent.GetChild(c) is RectTransform ch && ch.GetComponentInChildren(_tMenuOptionHorizontal, true) != null)
                     optRows.Add(ch);
 
             var vlg = rowParent.GetComponent<VerticalLayoutGroup>();
@@ -1254,13 +1274,13 @@ public class InGamePerfMenu : MonoBehaviour
             var rowScale = new Vector3(0.88f, 0.88f, 1f);
             if (hasVlg)
             {
-                vlg.spacing = 2f;
+                vlg.spacing = 4f;
                 vlg.childForceExpandHeight = false;
                 foreach (var ch in optRows)
                 {
                     ch.localScale = rowScale;
                     var le = ch.GetComponent<LayoutElement>() ?? ch.gameObject.AddComponent<LayoutElement>();
-                    le.preferredHeight = 40f;
+                    le.preferredHeight = 46f;
                 }
                 if (rowParent is RectTransform rt) LayoutRebuilder.ForceRebuildLayoutImmediate(rt);
             }
@@ -1271,13 +1291,13 @@ public class InGamePerfMenu : MonoBehaviour
                 for (int c = 0; c < rowParent.childCount; c++)
                 {
                     var ch = rowParent.GetChild(c) as RectTransform;
-                    if (ch == null || ch.GetComponent(_tMenuOptionHorizontal) != null) continue;
+                    if (ch == null || ch.GetComponentInChildren(_tMenuOptionHorizontal, true) != null) continue;
                     if (ch.GetComponentInChildren<Selectable>(true) == null) continue;
                     if (ch.anchoredPosition.y < startY - 10f && ch.anchoredPosition.y > bottomY)
                         bottomY = ch.anchoredPosition.y;
                 }
-                float span = bottomY > float.MinValue ? (startY - bottomY) : optRows.Count * 46f;
-                float step = Mathf.Clamp(span / optRows.Count, 34f, 54f);
+                float span = bottomY > float.MinValue ? (startY - bottomY) : 520f;
+                float step = Mathf.Clamp(span / optRows.Count, 38f, 52f);
                 for (int r = 0; r < optRows.Count; r++)
                 {
                     optRows[r].localScale = rowScale;
