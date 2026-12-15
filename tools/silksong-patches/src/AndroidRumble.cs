@@ -1,4 +1,5 @@
-// AndroidRumble — make the game's vibration actually reach the device.
+// AndroidRumble — make the game's vibration actually reach the device and
+// connected Bluetooth/USB controllers.
 //
 // Vibration is not broken in this port; it was never implemented for Android at
 // all, and the reason is three lines deep in the game's own code:
@@ -9,25 +10,19 @@
 //
 // The game mixes its haptics correctly every frame and then hands the result to
 // an InControl InputDevice. Only the console and native-input devices override
-// Vibrate; a UnityInputDevice -- which is what every Android controller and the
-// AYN Thor's own built-in pad becomes -- inherits the empty base method, so the
-// values are computed and dropped on the floor. On top of that the APK did not
-// request android.permission.VIBRATE, so even a correct call would have been a
-// silent no-op.
+// Vibrate; a UnityInputDevice -- which is what every Android controller and
+// handheld built-in pad becomes -- inherits the empty base method, so the
+// values are computed and dropped on the floor.
 //
-// The device itself is perfectly capable: the AYN Thor exposes "qcom-hv-haptics"
-// as a kernel input device, reachable through Android's ordinary Vibrator
-// service. So this reads the values the game already computed and plays them.
-//
-// It deliberately reads the mixer rather than hooking anything. CurrentValues is
-// public, DesktopPlatform.Update() already advances the mixer every frame, and
-// VibrationManager.VibrationSetting already reflects the player's choice in the
-// options menu -- so the game stays in charge of what it wants to play, how
-// strongly, and whether it plays at all. Nothing here decides policy.
-//
-// Two motors become one amplitude, because a phone has one actuator. The larger
-// of the two wins rather than their sum, so a rumble that is already at full on
-// one motor does not clip.
+// This reads GamepadVibrationMixer.CurrentValues and drives:
+//   1. Connected external gamepads (Xbox / DualSense / Switch / USB) via
+//      Android 12+ (API 31+) InputDevice.getVibratorManager() dual-motor
+//      CombinedVibration.startParallel(), with Unity InputSystem
+//      Gamepad.SetMotorSpeeds(large, small) as fallback.
+//   2. The device's built-in vibrator (phones & Android handhelds like AYN Thor)
+//      when no external gamepad vibrator is driving rumble (or when playing on
+//      a handheld with built-in haptics). Devices without a built-in motor
+//      (e.g. tablets like Galaxy Tab A9+) still get full controller rumble.
 //
 // Knobs, live, for tuning without a rebuild (see TrapProbe for the same idiom):
 //
@@ -42,6 +37,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class AndroidRumble : MonoBehaviour
 {
@@ -57,7 +53,7 @@ public class AndroidRumble : MonoBehaviour
     // Each effect is asked for slightly longer than the refresh interval so that
     // a continuous rumble has no audible gap between refreshes; the next call
     // supersedes it before it ends.
-    const long EffectMs = 90;
+    const long EffectMs = 95;
 
     // Below this the actuator either does nothing or buzzes unpleasantly, and
     // the game frequently mixes down to a very small residual value.
@@ -71,35 +67,77 @@ public class AndroidRumble : MonoBehaviour
         go.AddComponent<AndroidRumble>();
     }
 
+    // Built-in handset/handheld vibrator
     AndroidJavaObject _vibrator;
     AndroidJavaClass _effectClass;
     AndroidJavaObject _attributes;
     bool _hasAmplitude;
-    bool _dead;                 // JNI unavailable: stay quiet forever
+    bool _builtInChecked;
+    bool _builtInDead;
+
+    // External gamepad vibrators (Android 12+ InputDevice.getVibratorManager)
+    sealed class PadVibrator
+    {
+        public int DeviceId;
+        public string Name;
+        public AndroidJavaObject Manager;
+        public int[] MotorIds;
+        public AndroidJavaObject DefaultVibrator;
+        public bool HasAmplitude;
+    }
+
+    readonly List<PadVibrator> _padVibrators = new List<PadVibrator>();
+    AndroidJavaClass _inputDeviceClass;
+    AndroidJavaClass _combinedClass;
+    bool _padJniInitialized;
+    bool _padJniSupported;
 
     float _nextRefresh;
-    float _playing = -1f;       // last amplitude handed to the device
+    float _nextDeviceScan;
+    float _playingLarge = -1f;
+    float _playingSmall = -1f;
     GamepadVibrationMixer _mixer;
 
     void OnDestroy()
     {
         try { Stop(); } catch (Exception) { }
+        DisposeAll();
+    }
+
+    void OnApplicationPause(bool paused)
+    {
+        if (paused) Stop();
+    }
+
+    void DisposeAll()
+    {
+        for (int i = 0; i < _padVibrators.Count; i++)
+        {
+            try { _padVibrators[i].DefaultVibrator?.Dispose(); } catch (Exception) { }
+            try { _padVibrators[i].Manager?.Dispose(); } catch (Exception) { }
+        }
+        _padVibrators.Clear();
+
         if (_vibrator != null) { _vibrator.Dispose(); _vibrator = null; }
         if (_effectClass != null) { _effectClass.Dispose(); _effectClass = null; }
         if (_attributes != null) { _attributes.Dispose(); _attributes = null; }
+        if (_inputDeviceClass != null) { _inputDeviceClass.Dispose(); _inputDeviceClass = null; }
+        if (_combinedClass != null) { _combinedClass.Dispose(); _combinedClass = null; }
     }
 
-    // ─── the device ─────────────────────────────────────────────────────────
+    // ─── built-in vibrator ──────────────────────────────────────────────────
 
-    bool EnsureVibrator()
+    bool EnsureBuiltInVibrator()
     {
-        if (_dead) return false;
+        if (_builtInDead) return false;
         if (_vibrator != null) return true;
+        if (_builtInChecked) return false;
+        _builtInChecked = true;
 
         try
         {
             AndroidJavaObject ctx = Context();
-            if (ctx == null) { _dead = true; return false; }
+            if (ctx == null) { _builtInDead = true; return false; }
 
             int sdk;
             using (var version = new AndroidJavaClass("android.os.Build$VERSION"))
@@ -107,12 +145,9 @@ public class AndroidRumble : MonoBehaviour
 
             if (sdk >= 31)
             {
-                // Android 12 deprecated the bare VIBRATOR_SERVICE in favour of a
-                // manager that can address several actuators; the default one is
-                // the handset's.
                 using (var mgr = ctx.Call<AndroidJavaObject>("getSystemService", "vibrator_manager"))
                 {
-                    if (mgr == null) { _dead = true; return false; }
+                    if (mgr == null) { _builtInDead = true; return false; }
                     _vibrator = mgr.Call<AndroidJavaObject>("getDefaultVibrator");
                 }
             }
@@ -122,39 +157,126 @@ public class AndroidRumble : MonoBehaviour
             }
             ctx.Dispose();
 
-            if (_vibrator == null) { _dead = true; return false; }
-
-            if (!_vibrator.Call<bool>("hasVibrator"))
+            if (_vibrator == null || !_vibrator.Call<bool>("hasVibrator"))
             {
-                Debug.Log(Tag + "device reports no vibrator; disabled");
-                _dead = true;
+                Debug.Log(Tag + "device reports no built-in vibrator; external controller rumble remains active");
+                if (_vibrator != null) { _vibrator.Dispose(); _vibrator = null; }
+                _builtInDead = true;
                 return false;
             }
 
-            // Without amplitude control every effect plays at full strength, so
-            // a gentle rumble would be indistinguishable from a heavy one. Still
-            // better than silence, so we play on/off instead of giving up.
             _hasAmplitude = _vibrator.Call<bool>("hasAmplitudeControl");
-            _effectClass = new AndroidJavaClass("android.os.VibrationEffect");
+            if (_effectClass == null) _effectClass = new AndroidJavaClass("android.os.VibrationEffect");
             _attributes = BuildGameAttributes();
 
-            Debug.Log(Tag + "vibrator ready (sdk=" + sdk + " amplitudeControl=" + _hasAmplitude
+            Debug.Log(Tag + "built-in vibrator ready (sdk=" + sdk + " amplitudeControl=" + _hasAmplitude
                       + " gameAttributes=" + (_attributes != null) + ")");
             return true;
         }
         catch (Exception e)
         {
-            // Missing permission, no service, a stripped JNI binding: all mean
-            // the same thing here, which is that the game plays without haptics.
-            Debug.LogWarning(Tag + "unavailable, vibration disabled: " + e.Message);
-            _dead = true;
+            Debug.LogWarning(Tag + "built-in vibrator unavailable: " + e.Message);
+            _builtInDead = true;
             return false;
         }
     }
 
-    // The application context, taken from the framework rather than from Unity's
-    // UnityPlayer.currentActivity: it does not depend on which player class this
-    // build happens to use, and it is valid before and after the activity exists.
+    // ─── external Bluetooth/USB gamepad vibrators (API 31+) ─────────────────
+
+    void EnsurePadJni()
+    {
+        if (_padJniInitialized) return;
+        _padJniInitialized = true;
+        try
+        {
+            using (var ver = new AndroidJavaClass("android.os.Build$VERSION"))
+            {
+                if (ver.GetStatic<int>("SDK_INT") < 31) return;
+            }
+            _inputDeviceClass = new AndroidJavaClass("android.view.InputDevice");
+            if (_effectClass == null) _effectClass = new AndroidJavaClass("android.os.VibrationEffect");
+            _combinedClass = new AndroidJavaClass("android.os.CombinedVibration");
+            _padJniSupported = true;
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning(Tag + "external gamepad VibratorManager JNI unavailable: " + e.Message);
+            _padJniSupported = false;
+        }
+    }
+
+    void RefreshPadVibrators()
+    {
+        EnsurePadJni();
+        if (!_padJniSupported) return;
+
+        try
+        {
+            int[] ids = _inputDeviceClass.CallStatic<int[]>("getDeviceIds");
+            if (ids == null) return;
+
+            var alive = new HashSet<int>();
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int id = ids[i];
+                using (var dev = _inputDeviceClass.CallStatic<AndroidJavaObject>("getDevice", id))
+                {
+                    if (dev == null) continue;
+                    int sources = dev.Call<int>("getSources");
+                    // SOURCE_GAMEPAD = 0x00000401, SOURCE_JOYSTICK = 0x01000010
+                    bool isGamepad = ((sources & 0x00000401) == 0x00000401) || ((sources & 0x01000010) == 0x01000010);
+                    if (!isGamepad) continue;
+
+                    alive.Add(id);
+                    bool exists = false;
+                    for (int j = 0; j < _padVibrators.Count; j++)
+                    {
+                        if (_padVibrators[j].DeviceId == id) { exists = true; break; }
+                    }
+                    if (exists) continue;
+
+                    var vm = dev.Call<AndroidJavaObject>("getVibratorManager");
+                    if (vm == null) continue;
+                    int[] motorIds = vm.Call<int[]>("getVibratorIds");
+                    if (motorIds == null || motorIds.Length == 0)
+                    {
+                        vm.Dispose();
+                        continue;
+                    }
+
+                    var defVib = vm.Call<AndroidJavaObject>("getDefaultVibrator");
+                    bool hasAmp = defVib != null && defVib.Call<bool>("hasAmplitudeControl");
+                    string devName = dev.Call<string>("getName") ?? ("id=" + id);
+                    _padVibrators.Add(new PadVibrator
+                    {
+                        DeviceId = id,
+                        Name = devName,
+                        Manager = vm,
+                        MotorIds = motorIds,
+                        DefaultVibrator = defVib,
+                        HasAmplitude = hasAmp
+                    });
+                    Debug.Log(Tag + "controller rumble ready on '" + devName
+                              + "' (motors=" + motorIds.Length + ", amplitude=" + hasAmp + ")");
+                }
+            }
+
+            for (int i = _padVibrators.Count - 1; i >= 0; i--)
+            {
+                if (!alive.Contains(_padVibrators[i].DeviceId))
+                {
+                    try { _padVibrators[i].DefaultVibrator?.Dispose(); } catch (Exception) { }
+                    try { _padVibrators[i].Manager?.Dispose(); } catch (Exception) { }
+                    _padVibrators.RemoveAt(i);
+                }
+            }
+        }
+        catch (Exception e)
+        {
+            Debug.LogWarning(Tag + "RefreshPadVibrators failed: " + e.Message);
+        }
+    }
+
     static AndroidJavaObject Context()
     {
         try
@@ -179,9 +301,6 @@ public class AndroidRumble : MonoBehaviour
 
     // ─── the game's side ────────────────────────────────────────────────────
 
-    // The mixer is created with the Platform, which does not exist at assembly
-    // load, and is replaced if the platform is ever rebuilt -- so re-resolve it
-    // whenever we do not have a live one rather than caching it once.
     GamepadVibrationMixer Mixer()
     {
         if (_mixer != null) return _mixer;
@@ -195,18 +314,23 @@ public class AndroidRumble : MonoBehaviour
         RefreshFlags();
         if (Flag("off", false)) { Stop(); return; }
 
+        if (Time.unscaledTime >= _nextDeviceScan)
+        {
+            _nextDeviceScan = Time.unscaledTime + 3.0f;
+            RefreshPadVibrators();
+        }
+
         if (Flag("test", false) && !_testedThisFlagSet)
         {
             _testedThisFlagSet = true;
-            if (EnsureVibrator()) { Play(1f); Debug.Log(Tag + "test pulse"); }
+            PlayAll(1f, 1f);
+            Debug.Log(Tag + "test pulse");
             return;
         }
 
         if (Time.unscaledTime < _nextRefresh) return;
         _nextRefresh = Time.unscaledTime + RefreshInterval;
 
-        // The player's own setting, straight from the options menu. Off means
-        // off: no call, no cost, and any effect already playing is cancelled.
         if (VibrationManager.VibrationSetting == VibrationManager.VibrationSettings.Off)
         {
             Stop();
@@ -217,43 +341,119 @@ public class AndroidRumble : MonoBehaviour
         if (mixer == null) { Stop(); return; }
 
         GamepadVibrationMixer.GamepadVibrationEmission.Values v = mixer.CurrentValues;
+        float scale = Num("scale", 1f);
+        float large = Mathf.Clamp01(v.Large * scale);
+        float small = Mathf.Clamp01(v.Small * scale);
 
-        // One actuator, two motors: take the louder rather than the sum, so a
-        // clip that already drives one motor to full is not distorted.
-        float amplitude = Mathf.Max(v.Small, v.Large) * Num("scale", 1f);
-        amplitude = Mathf.Clamp01(amplitude);
+        if (large < MinAmplitude && small < MinAmplitude)
+        {
+            Stop();
+            return;
+        }
 
-        if (amplitude < MinAmplitude) { Stop(); return; }
-
-        // Re-issuing an identical effect would restart it and produce a stutter,
-        // so only speak up when the value has actually moved or the previous
-        // effect is due to expire.
-        if (_playing >= 0f && Mathf.Abs(amplitude - _playing) < 0.05f) return;
-
-        if (EnsureVibrator()) Play(amplitude);
+        PlayAll(large, small);
     }
 
     bool _testedThisFlagSet;
 
-    // Say that this is a GAME rumble, not touch feedback.
-    //
-    // Vibrator.vibrate(effect) with no attributes is classified USAGE_UNKNOWN,
-    // which Android scales and gates with the "touch feedback" setting. That is
-    // the wrong bucket and it is not a theoretical problem: the first device
-    // this was tested on had haptic_feedback_enabled=0 and
-    // haptic_feedback_intensity=0 -- a very ordinary thing to switch off, since
-    // it is what makes the keyboard and the UI buzz -- and every call was
-    // silently dropped even though hasVibrator() and hasAmplitudeControl() both
-    // reported true.
-    //
-    // AudioAttributes.USAGE_GAME is mapped by the framework to
-    // VibrationAttributes.USAGE_MEDIA, so game rumble is governed as media
-    // rather than as touch feedback. The AudioAttributes overload is used rather
-    // than VibrationAttributes directly because it has been public API since 26,
-    // which is this APK's minSdk, while the VibrationAttributes overload is not.
-    //
-    // Constants are read from the framework rather than hardcoded so a value
-    // that ever differs cannot silently mean something else.
+    void PlayAll(float large, float small)
+    {
+        bool drovePad = false;
+        if (_padVibrators.Count > 0)
+        {
+            PlayPadRumble(large, small);
+            drovePad = true;
+        }
+        else
+        {
+            // Fallback to Unity InputSystem motor API when Android InputDevice has no VibratorManager.
+            if (_playingLarge < 0f || Mathf.Abs(large - _playingLarge) >= 0.03f || Mathf.Abs(small - _playingSmall) >= 0.03f)
+            {
+                SetInputSystemMotors(large, small);
+            }
+        }
+
+        // Drive built-in handset/handheld vibrator when available and not already driving an external pad.
+        if (!drovePad && EnsureBuiltInVibrator())
+        {
+            float peak = Mathf.Max(large, small);
+            float prevPeak = Mathf.Max(_playingLarge, _playingSmall);
+            if (_playingLarge < 0f || Mathf.Abs(peak - prevPeak) >= 0.05f)
+            {
+                PlayBuiltIn(peak);
+            }
+        }
+
+        _playingLarge = large;
+        _playingSmall = small;
+
+        if (Flag("log", false))
+            Debug.Log(Tag + "large=" + large.ToString("0.00") + " small=" + small.ToString("0.00") + " pads=" + _padVibrators.Count);
+    }
+
+    void PlayPadRumble(float large, float small)
+    {
+        for (int i = 0; i < _padVibrators.Count; i++)
+        {
+            var pv = _padVibrators[i];
+            try
+            {
+                if (pv.MotorIds.Length >= 2)
+                {
+                    int ampL = large >= MinAmplitude ? Mathf.Clamp(Mathf.RoundToInt(large * 255f), 1, 255) : 0;
+                    int ampS = small >= MinAmplitude ? Mathf.Clamp(Mathf.RoundToInt(small * 255f), 1, 255) : 0;
+                    using (var parallel = _combinedClass.CallStatic<AndroidJavaObject>("startParallel"))
+                    {
+                        bool added = false;
+                        if (ampL > 0)
+                        {
+                            using (var effL = _effectClass.CallStatic<AndroidJavaObject>("createOneShot", EffectMs, pv.HasAmplitude ? ampL : -1))
+                            {
+                                parallel.Call<AndroidJavaObject>("addVibrator", pv.MotorIds[0], effL)?.Dispose();
+                                added = true;
+                            }
+                        }
+                        if (ampS > 0)
+                        {
+                            using (var effS = _effectClass.CallStatic<AndroidJavaObject>("createOneShot", EffectMs, pv.HasAmplitude ? ampS : -1))
+                            {
+                                parallel.Call<AndroidJavaObject>("addVibrator", pv.MotorIds[1], effS)?.Dispose();
+                                added = true;
+                            }
+                        }
+                        if (added)
+                        {
+                            using (var combined = parallel.Call<AndroidJavaObject>("combine"))
+                                pv.Manager.Call("vibrate", combined);
+                        }
+                    }
+                }
+                else if (pv.DefaultVibrator != null)
+                {
+                    float peak = Mathf.Max(large, small);
+                    int amp = Mathf.Clamp(Mathf.RoundToInt(peak * 255f), 1, 255);
+                    using (var eff = _effectClass.CallStatic<AndroidJavaObject>("createOneShot", EffectMs, pv.HasAmplitude ? amp : -1))
+                        pv.DefaultVibrator.Call("vibrate", eff);
+                }
+            }
+            catch (Exception) { }
+        }
+    }
+
+    static void SetInputSystemMotors(float large, float small)
+    {
+        try
+        {
+            var pads = Gamepad.all;
+            for (int i = 0; i < pads.Count; i++)
+            {
+                var gp = pads[i];
+                if (gp != null) gp.SetMotorSpeeds(large, small);
+            }
+        }
+        catch (Exception) { }
+    }
+
     static AndroidJavaObject BuildGameAttributes()
     {
         try
@@ -270,18 +470,15 @@ public class AndroidRumble : MonoBehaviour
         }
         catch (Exception e)
         {
-            // Falling back to the single-argument vibrate is still better than
-            // no haptics; it just inherits the touch-feedback gating.
             Debug.LogWarning(Tag + "could not build game vibration attributes: " + e.Message);
             return null;
         }
     }
 
-    void Play(float amplitude)
+    void PlayBuiltIn(float amplitude)
     {
         try
         {
-            // Android takes 1..255; 0 means "stop", which is Stop()'s job.
             int amp = Mathf.Clamp(Mathf.RoundToInt(amplitude * 255f), 1, 255);
             using (var effect = _effectClass.CallStatic<AndroidJavaObject>(
                        "createOneShot", EffectMs, _hasAmplitude ? amp : -1))
@@ -289,23 +486,27 @@ public class AndroidRumble : MonoBehaviour
                 if (_attributes != null) _vibrator.Call("vibrate", effect, _attributes);
                 else _vibrator.Call("vibrate", effect);
             }
-            _playing = amplitude;
-            if (Flag("log", false))
-                Debug.Log(Tag + "amp=" + amplitude.ToString("0.00") + " (" + amp + "/255)");
         }
         catch (Exception e)
         {
-            Debug.LogWarning(Tag + "vibrate failed, disabling: " + e.Message);
-            _dead = true;
+            Debug.LogWarning(Tag + "built-in vibrate failed, disabling: " + e.Message);
+            _builtInDead = true;
         }
     }
 
     void Stop()
     {
-        if (_playing < 0f) return;
-        _playing = -1f;
-        try { if (_vibrator != null) _vibrator.Call("cancel"); }
-        catch (Exception) { }
+        if (_playingLarge < 0f && _playingSmall < 0f) return;
+        _playingLarge = -1f;
+        _playingSmall = -1f;
+
+        SetInputSystemMotors(0f, 0f);
+
+        for (int i = 0; i < _padVibrators.Count; i++)
+        {
+            try { _padVibrators[i].Manager?.Call("cancel"); } catch (Exception) { }
+        }
+        try { if (_vibrator != null) _vibrator.Call("cancel"); } catch (Exception) { }
     }
 
     // ─── knobs ──────────────────────────────────────────────────────────────

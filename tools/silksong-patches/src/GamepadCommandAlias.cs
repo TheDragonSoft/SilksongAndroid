@@ -1,28 +1,26 @@
 // GamepadCommandAlias -- pause and inventory on PlayStation and Xbox pads.
 //
-// On Android the game binds the inventory to InControl's Select and pause to
-// Start, for every controller: InputHandler.SetActiveGamepadType only knows
-// desktop platforms, logs "Unsupported platform for InputHander Android" and
-// maps everything as an Xbox 360 pad.
+// On Android the game falls back to Xbox 360 bindings for every controller
+// (InputHandler.SetActiveGamepadType only handles desktop platforms), which
+// binds OpenInventory to InControl's Back (100) and Pause to Start (101) —
+// while Xbox One/Series layouts also use View (109) / Menu (106) and generic
+// pads use Select (102) / Start (101).
 //
-// But the pad's own two middle buttons are not called Select and Start.
-// NewUnityInputDevice registers them under its style's names, and the style
-// comes from Unity's Android layout: a pad with Sony's or Microsoft's vendor id
-// and Z/RZ/hat axes becomes DualShock4GamepadAndroid or XboxOneGamepadAndroid,
-// so its buttons are Share/Options or View/Menu. A binding looks its control up
-// by exact type, finds nothing, and the button is dead. Generic pads keep
-// Select/Start and work, and so does anything the AYN firmware re-emits through
-// its own uinput device (vendor 0x2020) -- which is why this never showed on a
-// Thor, Bluetooth DualSense included.
+// NewUnityInputDevice registers the two middle buttons under the controller's
+// detected style (e.g. Select/Start on Unknown, View/Menu on XboxOne,
+// Share/Options on DualShock4). A binding looks its control up by exact
+// InputControlType, finds nothing, and the button is dead — most noticeably
+// Xbox View/Back failing to open Inventory because only Select was aliased.
 //
-// So the device gets the names the game asks for: Select and Start are pointed
-// at the very InputControl objects the device already updates. Nothing new is
-// polled and no binding is touched, so the game rebuilding its bindings on
-// every controller change or remap cannot undo it. Done once per device, on
-// attach.
+// Fix: alias whichever left-command control the device actually populates
+// across ALL of Select (102), Back (100), and View (109), and likewise alias
+// the right-command control across Start (101), Menu (106), and Options (104).
+// Also ensure OpenInventory accepts Select/Back/View and Pause accepts
+// Start/Menu so remaps or layout changes cannot leave Inventory dead.
 
 #if UNITY_ANDROID && !UNITY_EDITOR
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using InControl;
 using UnityEngine;
@@ -38,6 +36,15 @@ public class GamepadCommandAlias : MonoBehaviour
     static readonly FieldInfo ByTargetField =
         typeof(InputDevice).GetField("<ControlsByTarget>k__BackingField", Priv);
 
+    static readonly InputControlType[] LeftTargets =
+        { InputControlType.Select, InputControlType.Back, InputControlType.View };
+    static readonly InputControlType[] RightTargets =
+        { InputControlType.Start, InputControlType.Menu, InputControlType.Options };
+
+    readonly HashSet<InputDevice> _aliased = new HashSet<InputDevice>();
+    bool _hooked;
+    float _nextCheck;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
     {
@@ -46,32 +53,76 @@ public class GamepadCommandAlias : MonoBehaviour
         go.AddComponent<GamepadCommandAlias>();
     }
 
-    // Runs only until InControl is set up, and again after it resets: a reset
-    // clears every subscriber to its events.
     void Update()
     {
-        if (!InputManager.IsSetup) return;
-        InputManager.OnDeviceAttached += Alias;
-        InputManager.OnReset += OnInControlReset;
-        foreach (InputDevice device in InputManager.Devices) Alias(device);
-        enabled = false;
+        if (!_hooked && InputManager.IsSetup)
+        {
+            InputManager.OnDeviceAttached += Alias;
+            InputManager.OnReset += OnInControlReset;
+            foreach (InputDevice device in InputManager.Devices) Alias(device);
+            _hooked = true;
+        }
+
+        if (Time.unscaledTime >= _nextCheck)
+        {
+            _nextCheck = Time.unscaledTime + 1.0f;
+            if (InputManager.IsSetup)
+            {
+                foreach (InputDevice device in InputManager.Devices)
+                {
+                    if (!_aliased.Contains(device)) Alias(device);
+                }
+            }
+            EnsureCommandBindings();
+        }
     }
 
     void OnInControlReset()
     {
-        enabled = true;
+        _hooked = false;
+        _aliased.Clear();
     }
 
-    static void Alias(InputDevice device)
+    void Alias(InputDevice device)
     {
+        if (device == null) return;
         try
         {
+            InputControl[] byTarget = ControlsByTarget(device);
+            if (byTarget == null) return;
+
             InputDeviceStyle style = device.DeviceStyle;
-            int left = Alias(device, style.LeftCommandControl(), InputControlType.Select);
-            int right = Alias(device, style.RightCommandControl(), InputControlType.Start);
+
+            InputControl leftCtrl = FindControl(device, byTarget, new[]
+            {
+                style.LeftCommandControl(),
+                InputControlType.Select,
+                InputControlType.Back,
+                InputControlType.View,
+                InputControlType.Share,
+                InputControlType.TouchPadButton
+            });
+            int left = AliasOnto(byTarget, leftCtrl, LeftTargets);
+
+            InputControl rightCtrl = FindControl(device, byTarget, new[]
+            {
+                style.RightCommandControl(),
+                InputControlType.Start,
+                InputControlType.Menu,
+                InputControlType.Options
+            });
+            int right = AliasOnto(byTarget, rightCtrl, RightTargets);
+
             if (left + right > 0)
-                Debug.Log(Tag + "'" + device.Name + "' (" + style + "): Select = "
-                          + style.LeftCommandControl() + ", Start = " + style.RightCommandControl());
+            {
+                Debug.Log(Tag + "'" + device.Name + "' (" + style + "): left="
+                          + (leftCtrl != null ? leftCtrl.Target.ToString() : "none")
+                          + " -> Select/Back/View, right="
+                          + (rightCtrl != null ? rightCtrl.Target.ToString() : "none")
+                          + " -> Start/Menu/Options");
+            }
+
+            _aliased.Add(device);
         }
         catch (Exception e)
         {
@@ -79,13 +130,63 @@ public class GamepadCommandAlias : MonoBehaviour
         }
     }
 
-    static int Alias(InputDevice device, InputControlType source, InputControlType target)
+    static InputControl FindControl(InputDevice device, InputControl[] byTarget, InputControlType[] candidates)
     {
-        if (source == target || !device.HasControl(source) || device.HasControl(target)) return 0;
-        InputControl[] byTarget = ControlsByTarget(device);
-        if (byTarget == null) return 0;
-        byTarget[(int)target] = byTarget[(int)source];
-        return 1;
+        for (int i = 0; i < candidates.Length; i++)
+        {
+            var c = candidates[i];
+            int idx = (int)c;
+            if (idx >= 0 && idx < byTarget.Length && device.HasControl(c) && byTarget[idx] != null)
+                return byTarget[idx];
+        }
+        return null;
+    }
+
+    static int AliasOnto(InputControl[] byTarget, InputControl source, InputControlType[] targets)
+    {
+        if (source == null) return 0;
+        int mapped = 0;
+        for (int i = 0; i < targets.Length; i++)
+        {
+            int idx = (int)targets[i];
+            if (idx >= 0 && idx < byTarget.Length && byTarget[idx] == null)
+            {
+                byTarget[idx] = source;
+                mapped++;
+            }
+        }
+        return mapped;
+    }
+
+    static void EnsureCommandBindings()
+    {
+        try
+        {
+            var ih = InputHandler.Instance;
+            if (ih == null || ih.inputActions == null) return;
+
+            var inv = ih.inputActions.OpenInventory;
+            if (inv != null)
+            {
+                EnsureBinding(inv, InputControlType.Select);
+                EnsureBinding(inv, InputControlType.Back);
+                EnsureBinding(inv, InputControlType.View);
+            }
+
+            var pause = ih.inputActions.Pause;
+            if (pause != null)
+            {
+                EnsureBinding(pause, InputControlType.Start);
+                EnsureBinding(pause, InputControlType.Menu);
+            }
+        }
+        catch (Exception) { }
+    }
+
+    static void EnsureBinding(PlayerAction action, InputControlType control)
+    {
+        var src = new DeviceBindingSource(control);
+        if (!action.HasBinding(src)) action.AddBinding(src);
     }
 
     static InputControl[] ControlsByTarget(InputDevice device)
