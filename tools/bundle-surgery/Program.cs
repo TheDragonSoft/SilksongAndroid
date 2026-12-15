@@ -77,7 +77,7 @@ internal static class Program
             Console.Error.WriteLine("  set-unity-version <file> <version>               — rewrite the Unity version stamped in a SerializedFile (e.g. strip an internal branch suffix)");
             Console.Error.WriteLine("  set-graphics-apis <globalgamemanagers> <ids>     — set BuildSettings.m_GraphicsAPIs (21=Vulkan, 11=GLES3, 17=OpenGLCore)");
             Console.Error.WriteLine("  set-build-version <globalgamemanagers> <version> — set BuildSettings.m_Version (must match the SerializedFile version)");
-            Console.Error.WriteLine("  optimize-android-ggm <globalgamemanagers>        — apply Android runtime optimizations (Auto blit, MT rendering, Physics2D jobs, async upload, log stacktraces)");
+            Console.Error.WriteLine("  optimize-android-ggm <globalgamemanagers>        — apply round-trip-verified Android optimizations (Physics2D MT, async upload, VSync=0, quiet shader log)");
             Console.Error.WriteLine("  patch-catalog-path <in.bin> <out.bin> <abs-path> — repoint an Addressables catalog's content root at an absolute path");
             Console.Error.WriteLine("  redirect-file-replace <Assembly-CSharp.dll> <SilksongIo.dll> — point the game's File.Replace calls at SafeIo (fixes saving where ReplaceFile is unsupported)");
             Console.Error.WriteLine("  retarget-tree <src-dir> <dst-dir> [--astc=mode]  — extract-vulkan-android + optional native ASTC transcode over a whole bundle tree");
@@ -564,10 +564,44 @@ internal static class Program
         return 0;
     }
 
+    // Verifies that AssetsTools.NET + classdata.tpk reproduces an asset's
+    // serialized bytes verbatim before we mutate any field in it.
+    //
+    // Unity 6000.0 patch releases occasionally append fields to release-stripped
+    // singleton managers (for example, PlayerSettings grew by 4 bytes in
+    // 6000.0.50f1 relative to classdata.tpk's snapshot). Re-serializing such an
+    // asset via SetNewData(bf) truncates the trailing bytes and crashes the
+    // player at boot with "[Position out of bounds!]". Refusing to rewrite any
+    // asset whose unmodified round-trip differs turns a silent binary corruption
+    // into a safe no-op.
+    internal static bool IsRoundTripExact(AssetsFile file, AssetFileInfo info, AssetTypeValueField bf, out int origLength)
+    {
+        origLength = (int)info.ByteSize;
+        if (origLength <= 0) return false;
+        long savedPos = file.Reader.Position;
+        try
+        {
+            file.Reader.Position = info.GetAbsoluteByteOffset(file);
+            byte[] orig = file.Reader.ReadBytes(origLength);
+            byte[] rt = bf.WriteToByteArray();
+            return orig.Length == rt.Length && orig.AsSpan().SequenceEqual(rt);
+        }
+        finally
+        {
+            file.Reader.Position = savedPos;
+        }
+    }
+
     // Tunes globalgamemanagers engine settings baked for Linux desktop so the
-    // Android Vulkan player avoids redundant full-screen blits, uses mobile
-    // multithreaded rendering & Physics2D jobs, streams textures faster, and
-    // does not capture managed stack traces on every Debug.Log/Warning.
+    // Android Vulkan player enables Physics2D multithreading, streams textures
+    // faster, avoids shader-compile log spam, and drops desktop VSync.
+    //
+    // PlayerSettings is intentionally NOT rewritten here: classdata.tpk's schema
+    // is 4 bytes shorter than Unity 6000.0.50f1's PlayerSettings, so rewriting
+    // it truncates globalgamemanagers and crashes the 6000.0.52f1 Android player
+    // on startup. Stack-trace stripping is already applied safely at runtime in
+    // PerformanceTuner.ApplyEngineWideSettings(), and multithreaded rendering is
+    // already active via boot.config (gfx-threading-mode=4).
     static int OptimizeAndroidGgm(string path)
     {
         var manager = new AssetsManager();
@@ -576,91 +610,88 @@ internal static class Program
         manager.LoadClassDatabaseFromPackage(afile.file.Metadata.UnityVersion);
 
         var applied = new List<string>();
+        var skipped = new List<string>();
         bool changed = false;
-
-        var psInfo = afile.file.GetAssetsOfType(AssetClassID.PlayerSettings).FirstOrDefault();
-        if (psInfo != null)
-        {
-            var bf = manager.GetBaseField(afile, psInfo);
-            bool psChanged = false;
-
-            var blit = bf["androidBlitType"];
-            if (!blit.IsDummy && blit.AsInt != 2)
-            {
-                blit.AsInt = 2; // AndroidBlitType.Auto (avoids forced Always full-screen blit)
-                psChanged = true;
-                applied.Add("androidBlitType=Auto");
-            }
-            var mt = bf["mobileMTRenderingBaked"];
-            if (!mt.IsDummy && !mt.AsBool)
-            {
-                mt.AsBool = true;
-                psChanged = true;
-                applied.Add("mobileMTRenderingBaked=true");
-            }
-            var stacks = bf["m_StackTraceTypes"]["Array"];
-            if (!stacks.IsDummy && stacks.Children.Count >= 4)
-            {
-                // LogType indices: 0=Error, 1=Assert, 2=Warning, 3=Log, 4=Exception
-                if (stacks.Children[2].AsInt != 0) { stacks.Children[2].AsInt = 0; psChanged = true; }
-                if (stacks.Children[3].AsInt != 0) { stacks.Children[3].AsInt = 0; psChanged = true; }
-                if (psChanged) applied.Add("stackTrace[Log,Warn]=None");
-            }
-            if (psChanged) { psInfo.SetNewData(bf); changed = true; }
-        }
 
         var gsInfo = afile.file.GetAssetsOfType(AssetClassID.GraphicsSettings).FirstOrDefault();
         if (gsInfo != null)
         {
             var bf = manager.GetBaseField(afile, gsInfo);
-            var logShader = bf["m_LogWhenShaderIsCompiled"];
-            if (!logShader.IsDummy && logShader.AsBool)
+            if (bf != null && IsRoundTripExact(afile.file, gsInfo, bf, out int origLen))
             {
-                logShader.AsBool = false;
-                gsInfo.SetNewData(bf);
-                changed = true;
-                applied.Add("logShaderCompile=false");
+                var logShader = bf["m_LogWhenShaderIsCompiled"];
+                if (!logShader.IsDummy && logShader.AsBool)
+                {
+                    logShader.AsBool = false;
+                    byte[] mutated = bf.WriteToByteArray();
+                    if (mutated.Length == origLen)
+                    {
+                        gsInfo.SetNewData(mutated);
+                        changed = true;
+                        applied.Add("logShaderCompile=false");
+                    }
+                    else skipped.Add("GraphicsSettings(len)");
+                }
             }
+            else skipped.Add("GraphicsSettings(schema)");
         }
 
         var p2Info = afile.file.GetAssetsOfType(AssetClassID.Physics2DSettings).FirstOrDefault();
         if (p2Info != null)
         {
             var bf = manager.GetBaseField(afile, p2Info);
-            var jobs = bf["m_JobOptions"]["useMultithreading"];
-            if (!jobs.IsDummy && !jobs.AsBool)
+            if (bf != null && IsRoundTripExact(afile.file, p2Info, bf, out int origLen))
             {
-                jobs.AsBool = true;
-                p2Info.SetNewData(bf);
-                changed = true;
-                applied.Add("physics2D.MT=true");
+                var jobs = bf["m_JobOptions"]["useMultithreading"];
+                if (!jobs.IsDummy && !jobs.AsBool)
+                {
+                    jobs.AsBool = true;
+                    byte[] mutated = bf.WriteToByteArray();
+                    if (mutated.Length == origLen)
+                    {
+                        p2Info.SetNewData(mutated);
+                        changed = true;
+                        applied.Add("physics2D.MT=true");
+                    }
+                    else skipped.Add("Physics2DSettings(len)");
+                }
             }
+            else skipped.Add("Physics2DSettings(schema)");
         }
 
         var qsInfo = afile.file.GetAssetsOfType(AssetClassID.QualitySettings).FirstOrDefault();
         if (qsInfo != null)
         {
             var bf = manager.GetBaseField(afile, qsInfo);
-            var levels = bf["m_QualitySettings"]["Array"];
-            bool qsChanged = false;
-            if (!levels.IsDummy)
+            if (bf != null && IsRoundTripExact(afile.file, qsInfo, bf, out int origLen))
             {
-                foreach (var q in levels.Children)
+                var levels = bf["m_QualitySettings"]["Array"];
+                bool qsChanged = false;
+                if (!levels.IsDummy)
                 {
-                    var vsync = q["vSyncCount"];
-                    if (!vsync.IsDummy && vsync.AsInt != 0) { vsync.AsInt = 0; qsChanged = true; }
-                    var slice = q["asyncUploadTimeSlice"];
-                    if (!slice.IsDummy && slice.AsInt < 4) { slice.AsInt = 4; qsChanged = true; }
-                    var buf = q["asyncUploadBufferSize"];
-                    if (!buf.IsDummy && buf.AsInt < 16) { buf.AsInt = 16; qsChanged = true; }
+                    foreach (var q in levels.Children)
+                    {
+                        var vsync = q["vSyncCount"];
+                        if (!vsync.IsDummy && vsync.AsInt != 0) { vsync.AsInt = 0; qsChanged = true; }
+                        var slice = q["asyncUploadTimeSlice"];
+                        if (!slice.IsDummy && slice.AsInt < 4) { slice.AsInt = 4; qsChanged = true; }
+                        var buf = q["asyncUploadBufferSize"];
+                        if (!buf.IsDummy && buf.AsInt < 16) { buf.AsInt = 16; qsChanged = true; }
+                    }
+                }
+                if (qsChanged)
+                {
+                    byte[] mutated = bf.WriteToByteArray();
+                    if (mutated.Length == origLen)
+                    {
+                        qsInfo.SetNewData(mutated);
+                        changed = true;
+                        applied.Add("quality(vsync=0,asyncUpload=4ms/16MB)");
+                    }
+                    else skipped.Add("QualitySettings(len)");
                 }
             }
-            if (qsChanged)
-            {
-                qsInfo.SetNewData(bf);
-                changed = true;
-                applied.Add("quality(vsync=0,asyncUpload=4ms/16MB)");
-            }
+            else skipped.Add("QualitySettings(schema)");
         }
 
         if (changed)
@@ -668,7 +699,8 @@ internal static class Program
         else
             manager.UnloadAll();
 
-        Console.Error.WriteLine($"  optimize-android-ggm: {(applied.Count > 0 ? string.Join(", ", applied) : "already optimal")}");
+        string skipNote = skipped.Count > 0 ? $" [skipped: {string.Join(", ", skipped)}]" : "";
+        Console.Error.WriteLine($"  optimize-android-ggm: {(applied.Count > 0 ? string.Join(", ", applied) : "already optimal")}{skipNote}");
         return 0;
     }
 

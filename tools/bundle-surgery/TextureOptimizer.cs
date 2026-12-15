@@ -197,6 +197,7 @@ internal static class TextureOptimizer
         var inlineCandidates = new List<(AssetFileInfo info, AssetTypeValueField bf, int fmt, int w, int h, int mips, int srgb, int bx, int by, int dstFmt)>();
         var byResFile = new Dictionary<string, List<ResEntry>>(StringComparer.OrdinalIgnoreCase);
         var resNeedsRewrite = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var resBlocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var info in texAssets)
         {
@@ -232,6 +233,11 @@ internal static class TextureOptimizer
 
             if (sSize > 0 && !string.IsNullOrEmpty(resName))
             {
+                if (!Program.IsRoundTripExact(afile.file, info, bf, out _))
+                {
+                    resBlocked.Add(resName);
+                    continue;
+                }
                 if (!byResFile.TryGetValue(resName, out var list))
                 {
                     list = new List<ResEntry>();
@@ -260,13 +266,15 @@ internal static class TextureOptimizer
             else if (eligible)
             {
                 var imgField = bf["image data"];
-                if (imgField != null && !imgField.IsDummy && imgField.AsByteArray is { Length: > 0 })
+                if (imgField != null && !imgField.IsDummy && imgField.AsByteArray is { Length: > 0 } &&
+                    Program.IsRoundTripExact(afile.file, info, bf, out _))
                 {
                     inlineCandidates.Add((info, bf, fmt, w, h, mips, colorSpace == 1 ? 1 : 0, bx, by, dstFmt));
                 }
             }
         }
 
+        resNeedsRewrite.ExceptWith(resBlocked);
         if (inlineCandidates.Count == 0 && resNeedsRewrite.Count == 0)
             return false;
 
@@ -291,6 +299,11 @@ internal static class TextureOptimizer
                 if (sz == 0) continue;
                 string resName = ExtractResName(sd["path"].AsString);
                 if (!resNeedsRewrite.Contains(resName)) continue;
+                if (!Program.IsRoundTripExact(afile.file, info, bf, out _))
+                {
+                    resNeedsRewrite.Remove(resName);
+                    continue;
+                }
 
                 byResFile[resName].Add(new ResEntry
                 {

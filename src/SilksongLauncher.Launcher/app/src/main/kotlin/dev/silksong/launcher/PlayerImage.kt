@@ -164,7 +164,7 @@ object PlayerImage {
         return buildString {
             append(UnityFetcher.engineVersionFor(depot).orEmpty()).append('\n')
             append(GRAPHICS_APIS).append('\n')
-            append("ggm-opt=1").append('\n')
+            append("ggm-opt=2").append('\n')
             append(metadata.length()).append('/').append(metadata.lastModified()).append('\n')
             append(ggm?.length() ?: 0).append('/').append(ggm?.lastModified() ?: 0).append('\n')
             append(PackageCompiler.entryPoints(root).orEmpty())
