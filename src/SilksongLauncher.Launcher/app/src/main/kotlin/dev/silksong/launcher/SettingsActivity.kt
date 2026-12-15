@@ -1,6 +1,9 @@
 // SettingsActivity — a tiny standalone Activity for the launcher's
 // user-tweakable behaviour flags. Currently:
 //
+//   Launch game when the app opens — opening the app from its icon
+//     runs the Launch button's flow straight away (auto-pull included).
+//
 //   Auto-pull before game launch — when enabled AND a Steam token is
 //     on file, tapping Launch runs a pull FIRST and only then starts
 //     the game, so the player always boots on their freshest cloud
@@ -43,6 +46,7 @@ class SettingsActivity : Activity() {
 
     private lateinit var settings: SettingsStore
     private lateinit var swLocalSaveSync: Switch
+    private lateinit var btnClearCache: Button
     private val refreshSpinners = mutableListOf<() -> Unit>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,6 +91,9 @@ class SettingsActivity : Activity() {
                 override fun onNothingSelected(parent: AdapterView<*>) {}
             }
         }
+
+        bindSwitch(R.id.sw_auto_launch, settings.autoLaunch,
+            { "Settings: launch game when the app opens → $it" }) { settings.autoLaunch = it }
 
         bindSwitch(R.id.sw_auto_pull, settings.autoPull, { "Settings: auto-pull → $it" }) { settings.autoPull = it }
         bindSwitch(R.id.sw_auto_push, settings.autoPush, { "Settings: auto-push → $it" }) { settings.autoPush = it }
@@ -159,6 +166,49 @@ class SettingsActivity : Activity() {
         findViewById<Button>(R.id.btn_settings_logs).setOnClickListener {
             startActivity(Intent(this, LogActivity::class.java))
         }
+
+        btnClearCache = findViewById(R.id.btn_clear_cache)
+        btnClearCache.setOnClickListener { confirmClearCache() }
+        refreshClearCache()
+    }
+
+    private fun refreshClearCache() {
+        btnClearCache.isEnabled = BuildReset.hasCache(this)
+        btnClearCache.alpha = if (btnClearCache.isEnabled) 1f else 0.4f
+    }
+
+    private fun confirmClearCache() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.settings_clear_cache_title)
+            .setMessage(R.string.settings_clear_cache_message)
+            .setNegativeButton(R.string.settings_cancel, null)
+            .setPositiveButton(R.string.settings_clear_cache_confirm) { _, _ -> clearCache() }
+            .show()
+    }
+
+    private fun clearCache() {
+        val progress = AlertDialog.Builder(this)
+            .setMessage(getString(R.string.settings_clear_cache_working))
+            .setCancelable(false)
+            .show()
+
+        Thread({
+            val result = runCatching { BuildReset.clearCache(this) }
+            result.exceptionOrNull()?.let { LauncherLog.log("could not clear the build cache", it) }
+            runOnUiThread {
+                runCatching { progress.dismiss() }
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                refreshClearCache()
+                val message = result.fold(
+                    { getString(R.string.settings_clear_cache_done, (it / 1024 / 1024).toInt()) },
+                    { getString(R.string.settings_clear_cache_failed, it.message ?: it.javaClass.simpleName) },
+                )
+                AlertDialog.Builder(this)
+                    .setMessage(message)
+                    .setPositiveButton(android.R.string.ok, null)
+                    .show()
+            }
+        }, "clear-cache").start()
     }
 
     override fun onResume() {
@@ -188,15 +238,10 @@ class SettingsActivity : Activity() {
      * words for a very different thing.
      */
     private fun confirmClearBuild() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.settings_clear_build_title)
-            .setMessage(R.string.settings_clear_build_message)
-            .setNegativeButton(R.string.settings_cancel, null)
-            .setPositiveButton(R.string.settings_clear_build_confirm) { _, _ -> clearBuild() }
-            .show()
+        ResetDialog.show(this) { removeGameFiles -> clearBuild(removeGameFiles) }
     }
 
-    private fun clearBuild() {
+    private fun clearBuild(removeGameFiles: Boolean) {
         // Gigabytes across thousands of small files, so not on the main
         // thread -- and not cancellable either, because a half-deleted build
         // is the state this exists to get out of.
@@ -208,7 +253,7 @@ class SettingsActivity : Activity() {
         Thread({
             var error: Throwable? = null
             try {
-                BuildReset.clear(this)
+                BuildReset.clear(this, removeGameFiles)
             } catch (t: Throwable) {
                 error = t
                 LauncherLog.log("could not clear the build", t)

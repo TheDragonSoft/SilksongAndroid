@@ -1130,9 +1130,15 @@ public class GameActivity extends PlayerActivity
     {
         super.onResume();
         if (directPresent != null) directPresent.onResume();
-        if (adpfEnabled && adpfSession == null && Build.VERSION.SDK_INT >= 31)
+        float hz = applyPreferredRefreshRate();
+        // When DirectPresent is active on Android 13+, FrameDeadline owns the
+        // ADPF PerformanceHintManager session for UnityMain + UnityGfxDeviceW;
+        // avoid creating a second competing hint session on the same threads.
+        boolean frameDeadlineActive =
+            directPresent != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU;
+        if (!frameDeadlineActive && adpfEnabled && adpfSession == null && Build.VERSION.SDK_INT >= 31)
         {
-            startAdpfSessionAsync(applyPreferredRefreshRate());
+            startAdpfSessionAsync(hz);
         }
     }
 

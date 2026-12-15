@@ -107,6 +107,14 @@ object PackageCompiler {
 
     fun isPresent(root: File): Boolean = File(outputDir(root), ASSEMBLY).length() > 0
 
+    /**
+     * Makes the next build compile the Input System again. It references the
+     * depot's UnityEngine.UI, so new game files can mean a different one.
+     */
+    fun invalidate(root: File) {
+        File(outputDir(root), ASSEMBLY).delete()
+    }
+
     // ── the patches ────────────────────────────────────────────────────────
 
     private const val PATCHES = "SilksongPatches.dll"
@@ -159,6 +167,9 @@ object PackageCompiler {
             w.println("-langversion:9.0")
             w.println("-deterministic+")
             w.println("-nowarn:0169,0414,0649")
+            // TriggerClick, TapLatch and PadEventOrder read and write raw
+            // Input System state and events.
+            w.println("-unsafe+")
             w.println("-define:UNITY_ANDROID;ENABLE_INPUT_SYSTEM")
             // Everything: the class library, the Android engine, and the
             // depot's own assemblies. The last of those is what a prebuilt

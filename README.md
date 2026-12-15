@@ -1,7 +1,7 @@
 # Silksong Android
 
-**Hollow Knight: Silksong** Android port with dual-screen capabilites and optional
-Steam integration for game files and cloud saves.
+**Hollow Knight: Silksong** Android port with dual-screen capabilites, optional
+Steam integration for game files and cloud saves, and the same for the GOG version.
 
 <p align="center">
   <img src="docs/icon.png" alt="Silksong Android app icon" width="180" />
@@ -17,13 +17,12 @@ Steam integration for game files and cloud saves.
 ## Features
 
 - **Dual screen**: Full implementation of the in-game menu for dual screen devices. Show map, use items, change your crest and more
-- **Steam integration (optional)**: Sign in to Steam if you want the app to download game files and/or your Steam cloud saves for you
+- **Steam and GOG integration (optional)**: Sign in to Steam or GOG and the app downloads the game files and syncs your cloud saves for you
 - **High performance**: Compiles to native arm64 via IL2CPP and uses Vulkan shaders
-- **Fully open source and legal**: Supply your own game files either manually or through Steam sign-in (the app downloads them for you)
+- **Fully open source and legal**: Supply your own game files manually, or sign in to Steam or GOG and the app downloads them for you
 - **Compilation on device**: Download the APK and supply the game files, porting happens on device (20–30 min on Snapdragon 8 Gen 2)
-- **Mod support (beta)**: BepInEx 5 plugin support (see [Mod support](#modsupport))
+- **Mod support (beta)**: BepInEx 5 plugin support (see [Mod support](#mod-support-beta))
 - **QoL settings**: Skip intro, set resolution, auto upload/download cloud saves etc.
-- **Low input latency**: Direct present shows the newest frame at every refresh, about 30 ms less input lag at 60 Hz (can be turned off in settings)
 - **Any device**: Any Android device works, single screen as well.
 
 ## Setup
@@ -32,7 +31,7 @@ Steam integration for game files and cloud saves.
    [Releases](https://github.com/jakobkhansen/SilksongAndroid/releases/latest)
    and install it.
 2. Supply your own game files. Either copy them across from your PC yourself,
-   or let the app fetch them for you by signing in to Steam.
+   or let the app fetch them for you by signing in to Steam or GOG.
 3. Press the button. The app fetches everything it needs and builds the game.
    The build takes 20–30 minutes on a Snapdragon 8 Gen 2.
 4. Play!
@@ -52,7 +51,8 @@ DepotDownloader -app 1030300 -depot 1030303 -username <your account> -password <
 ```
 
 Copy the whole `silksong` folder onto the device, as long as it is on
-the device's own storage. Then press **Choose folder** in the app and pick it.
+the device's own storage. Then press **Supply manually** in the app, choose the folder option and
+pick it.
 
 ```
 silksong/                          <-- pick THIS one
@@ -69,10 +69,35 @@ silksong/                          <-- pick THIS one
     └── ...
 ```
 
-**Wherever you put them, leave them there.** The game is several gigabytes of content that
-is never copied into the app: it is read from that folder every time you play, and every
-app update that rebuilds the game reads it too. Deleting or moving the folder stops the
-game from starting. The app leaves a `SILKSONG-DO-NOT-DELETE.txt` in there saying so.
+**The app copies the game files into its own storage** when you start porting, so you need
+about 8 GB of free space for that. Once porting is done the app no longer needs it, so you
+can delete it to get the space back.
+
+If you set the game up with an earlier version of the app that didn't copy (2.2.0 or
+earlier), it will copy the files on the next rebuild. After that you can delete that
+folder too.
+
+If you have GOG's Linux installer (`hollow_knight_silksong_<version>.sh`), you can supply that
+instead: put it on the device, press **Supply manually**, choose **The Linux installer from GOG**
+and pick the `.sh` file. Don't run or unpack the installer yourself; the app does that.
+
+## Updating the game
+
+When Silksong gets an update, port the new version:
+
+1. Open **Settings → Reset and re-port** and tick **Also delete the game files**.
+2. Download the game from Steam or GOG again, or choose a folder or GOG installer with the new
+   Linux files (see above), and press **Start porting**.
+
+Your saves and your Steam and GOG sign-ins are kept. The app's settings and the game's own settings
+are reset.
+
+## Freeing space
+
+Once the game is ported, **Settings → Clear build cache** deletes the porting tools (Unity, the
+C++ compiler and the Android sysroot, about 1.4 GB to download) and the compiled C++ cache. The game
+stays playable. The next port or rebuild downloads the tools again and compiles everything from
+scratch, so it takes longer.
 
 ## Mod support (beta)
 
@@ -116,20 +141,27 @@ Built and played on device. Links go to the page each was downloaded from.
 - [Bonfire Teleport](https://www.nexusmods.com/hollowknightsilksong/mods/156) (use the normal in-game map to teleport)
 - [Stakes of Marika – Rebirth Anywhere](https://www.nexusmods.com/hollowknightsilksong/mods/46) (partial, no custom spawnpoint)
 - [Healthbar & Damage Show](https://www.nexusmods.com/hollowknightsilksong/mods/28)
+- [Completionist Map](https://www.nexusmods.com/hollowknightsilksong/mods/675)
 
 If a mod is not working for you, feel free to open an issue, but I cannot guarantee that
 all mods will be supported.
 
-## Steam Cloud Saves
+## Cloud Saves
 
-If you sign in to Steam, you also get your Steam Cloud saves. Pull before you play, push
-when you're done, or let the launcher do both automatically (see settings). Save conflicts
-are handled, but back your saves up if you want to be certain nothing is lost.
+Sign in to Steam or GOG on the launcher's **Sign in** button and you get that account's cloud
+saves: Steam Cloud, or GOG's cloud saves (the ones GOG Galaxy syncs on Windows and macOS).
+Pull before you play, push when you're done, or let the launcher do both automatically (see
+settings). Save conflicts are handled, but back your saves up if you want to be certain nothing
+is lost.
 
-Signing in, by QR code or password, goes through
-[JavaSteam](https://github.com/Longi94/JavaSteam), an open-source Steam client library.
-Your password is never stored: the only thing kept is the login token Steam issues in
-return, encrypted, and it never leaves the device.
+One account at a time: cloud saves sync with one place, so signing in to Steam signs you out of
+GOG and the other way round, including when you sign in to download the game. To switch, sign
+out and sign in to the other.
+
+Signing in to Steam, by QR code or password, goes through
+[JavaSteam](https://github.com/Longi94/JavaSteam), an open-source Steam client library. Signing
+in to GOG happens on GOG's own login page. Your password is never stored: the only thing kept
+is the login token Steam or GOG issues in return, encrypted, and it never leaves the device.
 
 ## AI assistance
 

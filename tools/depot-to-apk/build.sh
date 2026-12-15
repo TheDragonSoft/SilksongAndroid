@@ -44,9 +44,11 @@ STEPS="${STEPS:-5,6}"
 
 PKG="${PKG:-com.jakobkhansen.silksong}"
 APP_LABEL="${APP_LABEL:-Hollow Knight: Silksong}"
-# The version the stock engine reports. The depot is stamped with an internal
-# branch build of the same numeric version and must be normalised to this.
-UNITY_VERSION="${UNITY_VERSION:-6000.0.52f1}"
+# The version the engine reports, which every serialized file is normalised to:
+# the game's files may carry another (the game before its 6000.0.61f1 update
+# was stamped with an internal 6000.0.50f1 branch, and is built with
+# UNITY_VERSION=6000.0.52f1). Must be the engine fetch-unity.sh fetched.
+UNITY_VERSION="${UNITY_VERSION:-6000.0.61f1}"
 # GraphicsDeviceType: 21=Vulkan. Android has no OpenGLCore(17), which is what a
 # Linux build leaves behind.
 GFX_APIS="${GFX_APIS:-21}"
@@ -220,6 +222,10 @@ step_5_apk_shell() {
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <activity android:name="dev.silksong.launcher.LoginActivity"
+            android:exported="false" android:process=":launcher"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+        <activity android:name="dev.silksong.launcher.GogLoginActivity"
             android:exported="false" android:process=":launcher"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
@@ -423,13 +429,14 @@ EOF
     cp -f "$SCRIPT_DIR/shell/PlayerActivity.java" "$sh/src/"
     cp -f "$SCRIPT_DIR/shell/SecondaryDisplay.java" "$sh/src/"
     cp -f "$SCRIPT_DIR/shell/DirectPresent.java" "$sh/src/"
+    cp -f "$SCRIPT_DIR/shell/FrameDeadline.java" "$sh/src/"
 
     local unity_classes="$VARIATION/Classes/classes.jar"
     local cp="$unity_classes:$android_jar"
     # fixed: never changes between rebuilds. changed: rebuilt every time.
     local fixed=() changed=()
     local srcs=("$sh/src/PlayerActivity.java" "$sh/src/GameActivity.java" "$sh/src/SecondaryDisplay.java"
-                "$sh/src/DirectPresent.java")
+                "$sh/src/DirectPresent.java" "$sh/src/FrameDeadline.java")
     if (( have_launcher )); then
         cp="$cp:$sh/aar/classes.jar"
         changed+=("$sh/aar/classes.jar")
