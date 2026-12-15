@@ -164,6 +164,7 @@ object PlayerImage {
         return buildString {
             append(UnityFetcher.engineVersionFor(depot).orEmpty()).append('\n')
             append(GRAPHICS_APIS).append('\n')
+            append("ggm-opt=1").append('\n')
             append(metadata.length()).append('/').append(metadata.lastModified()).append('\n')
             append(ggm?.length() ?: 0).append('/').append(ggm?.lastModified() ?: 0).append('\n')
             append(PackageCompiler.entryPoints(root).orEmpty())
@@ -216,7 +217,7 @@ object PlayerImage {
      * is skipped moves nothing at all, so a tree that was current stays
      * current for as long as nothing else writes to it.
      */
-    private fun contentStamp(aa: File): String {
+    private fun contentStamp(aa: File, astcMode: SettingsStore.TextureCompression): String {
         var count = 0L
         var bytes = 0L
         var newest = 0L
@@ -227,7 +228,7 @@ object PlayerImage {
             val m = f.lastModified()
             if (m > newest) newest = m
         }
-        return "$count/$bytes/$newest"
+        return "$count/$bytes/$newest/astc=${astcMode.key}"
     }
 
     /**
@@ -327,6 +328,7 @@ object PlayerImage {
                 }
                 append("set-graphics-apis\t").append(ggm.absolutePath).append('\t').append(GRAPHICS_APIS).append('\n')
                 append("set-build-version\t").append(ggm.absolutePath).append('\t').append(unityVersion).append('\n')
+                append("optimize-android-ggm\t").append(ggm.absolutePath).append('\n')
             },
         )
         run(surgery, context, listOf("batch", normBatch.absolutePath))
@@ -495,35 +497,31 @@ object PlayerImage {
         context: android.content.Context,
         root: File,
         assets: android.content.res.AssetManager,
+        astcMode: SettingsStore.TextureCompression = SettingsStore.TextureCompression.BALANCED,
     ): Flow<Progress> = channelFlow {
         val data = depotData(depot) ?: throw IOException("no player data under $depot")
         val aa = File(data, "StreamingAssets/aa")
         if (!aa.isDirectory) throw IOException("no Addressables content at $aa")
 
-        // Said before the first walk rather than after it.
-        //
-        // Everything between here and the first bundle -- the stamp, staging
-        // the tool, counting what there is to do -- is three passes over a
-        // couple of thousand files on the slowest storage in the device, and
-        // none of it used to say anything at all. Until the first bundle was
-        // reported the screen still held whatever the previous step had put
-        // there, which on a Retroid Pocket Flip 2 meant sitting on "packing
-        // the player image" for minutes after the packing had finished. A
-        // step that is working and a step that has died looked the same.
-        send(Progress("Retargeting content", -1f, "checking what is already done"))
+        val stepTitle = if (astcMode != SettingsStore.TextureCompression.OFF) {
+            "Optimizing textures & content"
+        } else {
+            "Retargeting content"
+        }
+        send(Progress(stepTitle, -1f, "checking what is already done"))
 
         // Nothing a patch edit does can reach the content tree, and this step
         // is minutes of opening bundles to conclude exactly that.
-        if (contentStampFile(root).takeIf { it.isFile }?.readText() == contentStamp(aa)) {
-            LauncherLog.log("content is already retargeted; skipping")
-            send(Progress("Content ready", 1f, "already retargeted"))
+        if (contentStampFile(root).takeIf { it.isFile }?.readText() == contentStamp(aa, astcMode)) {
+            LauncherLog.log("content is already retargeted (astc=${astcMode.key}); skipping")
+            send(Progress("Content ready", 1f, "already optimized"))
             return@channelFlow
         }
 
-        send(Progress("Retargeting content", -1f, "preparing the tool"))
+        send(Progress(stepTitle, -1f, "preparing the tool"))
         val surgery = stageSurgery(root, assets)
 
-        send(Progress("Retargeting content", -1f, "counting bundles"))
+        send(Progress(stepTitle, -1f, "counting bundles"))
         // A shipped Addressables tree groups content into subdirectories, and
         // in this game most of the scenes live below the top level.
         val groups = aa.listFiles().orEmpty()
@@ -537,7 +535,7 @@ object PlayerImage {
         var finished = 0
         // The real total, as soon as it is known, so the bar starts from a
         // number rather than from the first bundle a hundred bundles later.
-        send(Progress("Retargeting content", 0f, "0 of $total bundles"))
+        send(Progress(stepTitle, 0f, "0 of $total bundles"))
 
         // What has actually been rewritten, counted off the tree.
         //
@@ -554,7 +552,7 @@ object PlayerImage {
             // the last file lands, and the two are not the same moment.
             trySend(
                 Progress(
-                    "Retargeting content",
+                    stepTitle,
                     (n.toFloat() / total).coerceAtMost(0.99f),
                     "$n of $total bundles",
                 ),
@@ -572,6 +570,12 @@ object PlayerImage {
             }
         }
 
+        val astcArgs = if (astcMode != SettingsStore.TextureCompression.OFF) {
+            listOf("--astc=${astcMode.key}")
+        } else {
+            emptyList()
+        }
+
         try {
             for (group in groups) {
                 coroutineContext.ensureActive()
@@ -580,7 +584,8 @@ object PlayerImage {
                 val before = finished
                 // What retarget-tree is documented to print: "  N / M  (Ts)"
                 // every hundred bundles, which exec folds in with stdout.
-                val r = run(surgery, context, listOf("retarget-tree", group.absolutePath, group.absolutePath)) { line ->
+                val cmd = listOf("retarget-tree", group.absolutePath, group.absolutePath) + astcArgs
+                val r = run(surgery, context, cmd) { line ->
                     PROGRESS.find(line)?.let { m ->
                         val n = m.groupValues[1].toIntOrNull() ?: return@let
                         publish(before + n)
@@ -596,7 +601,7 @@ object PlayerImage {
         // Recomputed rather than reused: the run just rewrote these files, so
         // the stamp that identifies "already retargeted" is the state they are
         // in now, not the state they were in when the run started.
-        contentStampFile(root).writeText(contentStamp(aa))
+        contentStampFile(root).writeText(contentStamp(aa, astcMode))
         send(Progress("Content ready", 1f, "$total bundles"))
     }.flowOn(Dispatchers.IO)
 
@@ -847,11 +852,13 @@ object PlayerImage {
         f.writeBytes(b)
     }
 
-    /** The Android IL2CPP runtime reads boot.config to pick its init path. */
+    /** The Android IL2CPP runtime reads boot.config to pick its init path and GC budget. */
     private fun setScriptingBackend(boot: File) {
         if (!boot.isFile) return
-        val kept = boot.readLines().filterNot { it.startsWith("scripting-backend=") }
-        boot.writeText((kept + "scripting-backend=il2cpp").joinToString("\n") + "\n")
+        val kept = boot.readLines().filterNot {
+            it.startsWith("scripting-backend=") || it.startsWith("gc-max-time-slice=")
+        }
+        boot.writeText((kept + "scripting-backend=il2cpp" + "gc-max-time-slice=1").joinToString("\n") + "\n")
     }
 
     /**

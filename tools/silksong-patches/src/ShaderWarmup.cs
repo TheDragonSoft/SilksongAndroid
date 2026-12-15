@@ -44,6 +44,7 @@ public class ShaderWarmup : MonoBehaviour
 
     static readonly System.Collections.Generic.HashSet<string> _warmedScenes =
         new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
+    static bool _combatVariantsWarmed;
 
     void OnEnable() => SceneManager.sceneLoaded += OnSceneLoaded;
     void OnDisable() => SceneManager.sceneLoaded -= OnSceneLoaded;
@@ -64,6 +65,13 @@ public class ShaderWarmup : MonoBehaviour
         yield return null;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         Shader.WarmupAllShaders();
+        if (!_combatVariantsWarmed &&
+            sceneName != null &&
+            sceneName.IndexOf("Menu", System.StringComparison.OrdinalIgnoreCase) < 0)
+        {
+            _combatVariantsWarmed = true;
+            WarmCombatVariants();
+        }
         var ms = sw.ElapsedMilliseconds;
         bool bench = SilksongPatches.Settings.GetBool("perf_log", false);
         // Only log when it took something noticeable (or when perf_log
@@ -74,6 +82,50 @@ public class ShaderWarmup : MonoBehaviour
             Debug.Log($"[BENCH] shader_warmup={sceneName} ms={ms}");
         if (ms > 20)
             Debug.Log($"[ShaderWarmup] {sceneName}: WarmupAllShaders {ms}ms");
+    }
+
+    // Pre-compile Silksong's common combat keyword combinations (hit flashes, poison,
+    // black-threaded enemies, ambient tinting) once on the first gameplay scene so
+    // first-hit combat never stalls Adreno's Vulkan PSO compiler.
+    static void WarmCombatVariants()
+    {
+        try
+        {
+            string[] shaderNames = {
+                "Sprites/Lit",
+                "Sprites/Cherry-Default",
+                "Hollow Knight/Grass-Diffuse-Batchable",
+            };
+            string[][] keywordSets = {
+                System.Array.Empty<string>(),
+                new[] { "AMBIENT_LERP" },
+                new[] { "COLOR_FLASH" },
+                new[] { "AMBIENT_LERP", "COLOR_FLASH" },
+                new[] { "BLACK_THREADED" },
+                new[] { "POISON" },
+            };
+
+            var svc = new ShaderVariantCollection();
+            int added = 0;
+            for (int i = 0; i < shaderNames.Length; i++)
+            {
+                var sh = Shader.Find(shaderNames[i]);
+                if (sh == null) continue;
+                for (int k = 0; k < keywordSets.Length; k++)
+                {
+                    try
+                    {
+                        var v = new ShaderVariantCollection.ShaderVariant(
+                            sh, UnityEngine.Rendering.PassType.Normal, keywordSets[k]);
+                        if (svc.Add(v)) added++;
+                    }
+                    catch { }
+                }
+            }
+            if (added > 0) svc.WarmUp();
+            Object.Destroy(svc);
+        }
+        catch { }
     }
 }
 #endif

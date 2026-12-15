@@ -107,43 +107,38 @@ INC="-I$CPPDIR -I$LIBIL2CPP -I$LIBIL2CPP/pch \
 DEF="-DANDROID -DHAVE_INTTYPES_H -DNDEBUG -DTARGET_ARM64 -DGC_NOT_DLL \
      -DBASELIB_INLINE_NAMESPACE=il2cpp_baselib \
      -DIL2CPP_MONO_DEBUGGER_DISABLED -DRUNTIME_IL2CPP \
-     -DIL2CPP_ENABLE_WRITE_BARRIERS=1 -DIL2CPP_INCREMENTAL_TIME_SLICE=3 \
+     -DIL2CPP_ENABLE_WRITE_BARRIERS=1 -DIL2CPP_INCREMENTAL_TIME_SLICE=1 \
      -DIL2CPP_DEFAULT_DATA_DIR_PATH=Data \
      -D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__"
 # Unity builds il2cpp with exceptions on and RTTI off; mismatching either
 # produces link-time surprises rather than compile errors.
 #
-# OPT is the one flag here that is a choice rather than a requirement. Unity's
-# own graph says -Os, which is what its "Faster (smaller) builds" setting
-# means; -O2 is the other side of that switch and is what a shipped game
-# normally uses. On mid-range / lower-end SoCs (e.g. Snapdragon 695 @ 2.2 GHz),
-# benchmarked -Os compiles ~20% faster and produces smaller objects than -O2,
-# while flagship 3+ GHz SoCs keep -O2 by default. Callers can override OPT.
-# PORTING_PROFILE controls the build-speed vs code-gen trade-off:
-#   fastest  (default) — hot game/engine TUs stay optimized (-Os/-O2) while
-#                        cold BCL, Generics, and metadata tables compile at -O0
-#                        (benchmarked 2.0-2.7x faster per MB on Snapdragon 695)
-#   balanced           — hot game/engine at -Os/-O2, cold BCL/Generics at -O1,
-#                        tables at -O0
-#   max_opt            — full -O2 everywhere except -O1 on giant tables
+# PORTING_PROFILE controls the build-speed vs code-gen trade-off without ever
+# handicapping gameplay runtime CPU performance:
+#   fastest  (default) — hot game, engine, Generics, mscorlib, System.Core, and
+#                        IL2CPP runtime all compile at -O2; cold peripheral BCL
+#                        compiles at -O1; pure metadata tables compile at -O0.
+#   balanced           — same -O2 hot + -O1 cold + -O0 tables.
+#   max_opt            — full -O2 everywhere except -O1 on giant tables.
 PORTING_PROFILE="${PORTING_PROFILE:-fastest}"
 
-if [ -z "${OPT:-}" ]; then
-    _max_khz=0
-    for _cf in /sys/devices/system/cpu/cpu*/cpufreq/cpuinfo_max_freq; do
-        [ -r "$_cf" ] || continue
-        _v=$(cat "$_cf" 2>/dev/null)
-        case "$_v" in ''|*[!0-9]*) continue ;; esac
-        [ "$_v" -gt "$_max_khz" ] && _max_khz=$_v
-    done
-    if [ "$PORTING_PROFILE" = "max_opt" ]; then
-        OPT="-O2"
-    elif [ "$_max_khz" -gt 0 ] && [ "$_max_khz" -le 2450000 ]; then
-        OPT="-Os"
-    else
-        OPT="-O2"
-    fi
+# Auto-detect ARMv8.2-A / LSE hardware atomics on the target device (since we
+# compile directly on the phone that runs the binary!). LSE atomics give a huge
+# speedup for IL2CPP locks, Boehm GC write barriers, and Unity thread sync.
+ARCH_FLAGS="-march=armv8-a"
+if [ -r /proc/cpuinfo ]; then
+    _feat=$(sed -n '/^[Ff]eatures[[:space:]]*:/{s/.*://;p;q;}' /proc/cpuinfo 2>/dev/null)
+    case " $_feat " in
+        *" atomics "*" asimdhp "*|*" asimdhp "*" atomics "*)
+            ARCH_FLAGS="-march=armv8.2-a"
+            ;;
+        *" atomics "*)
+            ARCH_FLAGS="-march=armv8-a+lse"
+            ;;
+    esac
 fi
+
+OPT="${OPT:--O2}"
 
 case "$PORTING_PROFILE" in
     max_opt)
@@ -154,13 +149,14 @@ case "$PORTING_PROFILE" in
     balanced)
         COLD_OPT="${COLD_OPT:--O1}"
         TABLE_OPT="${TABLE_OPT:--O0}"
-        RUNTIME_OPT="${RUNTIME_OPT:--Os}"
+        RUNTIME_OPT="${RUNTIME_OPT:-$OPT}"
         ;;
     *)
-        # fastest (default)
-        COLD_OPT="${COLD_OPT:--O0}"
+        # fastest (default): hot game + Generics + mscorlib + runtime stay -O2;
+        # cold BCL uses -O1 (fast compile, no -O0 stack-spill cliff); tables -O0.
+        COLD_OPT="${COLD_OPT:--O1}"
         TABLE_OPT="${TABLE_OPT:--O0}"
-        RUNTIME_OPT="${RUNTIME_OPT:--Os}"
+        RUNTIME_OPT="${RUNTIME_OPT:-$OPT}"
         ;;
 esac
 
@@ -195,9 +191,9 @@ if command -v taskset >/dev/null 2>&1; then
     fi
 fi
 
-CXXFLAGS_BASE="-march=armv8-a -fPIC -fexceptions -fno-rtti -funwind-tables \
+CXXFLAGS_BASE="$ARCH_FLAGS -fPIC -fexceptions -fno-rtti -funwind-tables \
      -fvisibility=hidden -fomit-frame-pointer -fno-strict-overflow \
-     -ffunction-sections -fdata-sections -fstack-protector -no-canonical-prefixes \
+     -ffunction-sections -fdata-sections -fno-stack-protector -no-canonical-prefixes \
      -Wno-invalid-offsetof -Wno-missing-declarations -Wno-unused-value \
      -Wno-unknown-warning-option -Wno-pragma-once-outside-header \
      -Wno-tautological-compare -Wno-null-conversion -Wno-undef-prefix \
@@ -285,14 +281,14 @@ elif [ "$CC_PREFIX" = "g" ]; then
             flags="$CXXFLAGS_TABLE"
             pch="$CC_PCH_TABLE"
             ;;
-        Assembly-CSharp*|TeamCherry*|PlayMaker*|HutongGames*|SilksongPatches*|SilksongIo*|InControl*|Coffee.*|ConditionalExpression*|Unity.Mathematics*|Unity.Burst*|Unity.Collections*|Unity.InputSystem*|Unity.Addressables*|Unity.ResourceManager*|UnityEngine.CoreModule*|UnityEngine.Physics2DModule*|UnityEngine.AnimationModule*|UnityEngine.ParticleSystemModule*|UnityEngine.UI*|UnityEngine.AudioModule*|UnityEngine.SpriteMaskModule*|UnityEngine.TextRenderingModule*|UnityEngine.IMGUIModule*)
+        Assembly-CSharp*|TeamCherry*|PlayMaker*|HutongGames*|SilksongPatches*|SilksongIo*|InControl*|Coffee.*|ConditionalExpression*|Generics__*|mscorlib*|System.Core*|Unity.TextMeshPro*|Unity.Mathematics*|Unity.Burst*|Unity.Collections*|Unity.InputSystem*|Unity.Addressables*|Unity.ResourceManager*|UnityEngine.CoreModule*|UnityEngine.Physics2DModule*|UnityEngine.PhysicsModule*|UnityEngine.AnimationModule*|UnityEngine.ParticleSystemModule*|UnityEngine.SpriteShapeModule*|UnityEngine.TilemapModule*|UnityEngine.UI*|UnityEngine.AudioModule*|UnityEngine.SpriteMaskModule*|UnityEngine.TextRenderingModule*|UnityEngine.IMGUIModule*)
             flags="$CXXFLAGS"
             pch="$CC_PCH"
             ;;
         *)
-            # Cold BCL (System.*, mscorlib, Mono.*, Newtonsoft), Generics, and
-            # peripheral UnityEngine modules compile 2.0-2.7x faster under
-            # COLD_OPT (-O0 in fastest profile) while hot game code stays fast.
+            # Peripheral BCL (System.Xml, System.Net, Mono.*, Newtonsoft) and
+            # secondary Unity modules compile under COLD_OPT (-O1) while hot
+            # gameplay, Generics, mscorlib, and core engine modules stay -O2.
             flags="$CXXFLAGS_COLD"
             pch="$CC_PCH_COLD"
             ;;
@@ -493,7 +489,7 @@ compile_all() {
 }
 
 
-echo "### device: $(getprop ro.product.model), $(nproc) cores, $JOBS parallel compiles (PROFILE=$PORTING_PROFILE OPT=$OPT COLD_OPT=$COLD_OPT TABLE_OPT=$TABLE_OPT RT_OPT=$RUNTIME_OPT BIG_MASK=${BIG_MASK:-none})"
+echo "### device: $(getprop ro.product.model), $(nproc) cores, $JOBS parallel compiles (PROFILE=$PORTING_PROFILE ARCH=$ARCH_FLAGS OPT=$OPT COLD_OPT=$COLD_OPT TABLE_OPT=$TABLE_OPT RT_OPT=$RUNTIME_OPT BIG_MASK=${BIG_MASK:-none})"
 echo "### clang: $($CLANG --version 2>/dev/null | head -1)"
 
 T0=$(date +%s)
@@ -558,7 +554,7 @@ GCDEF="-DANDROID -DHAVE_INTTYPES_H -DNDEBUG -DGC_NOT_DLL -DHAVE_BOEHM_GC \
      -DIGNORE_DYNAMIC_LOADING=1 -DGC_DONT_REGISTER_MAIN_STATIC_DATA=1 \
      -DGC_VERSION_MAJOR=7 -DGC_VERSION_MINOR=7 -DGC_VERSION_MICRO=0 \
      -DGC_THREADS=1 -DUSE_MMAP=1 -DUSE_MUNMAP=1 \
-     -DIL2CPP_ENABLE_WRITE_BARRIERS=1 -DIL2CPP_INCREMENTAL_TIME_SLICE=3 \
+     -DIL2CPP_ENABLE_WRITE_BARRIERS=1 -DIL2CPP_INCREMENTAL_TIME_SLICE=1 \
      -D__ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__"
 T2b=$(date +%s)
 echo "### PHASE C2: compiling bdwgc (amalgamated)"
@@ -566,7 +562,7 @@ echo "### PHASE C2: compiling bdwgc (amalgamated)"
 # existing object is always current -- a flag change wipes obj/ wholesale via
 # the signature check above.
 if [ ! -f obj/zgc_amalgam.o ]; then
-$CLANG -x c -std=gnu99 -march=armv8-a $OPT -fPIC -fvisibility=hidden \
+$CLANG -x c -std=gnu99 $ARCH_FLAGS $OPT -fPIC -fvisibility=hidden -fno-stack-protector \
        -Wno-implicit-function-declaration $GCDEF \
        -I"$EXTERNAL/bdwgc/include" -I"$EXTERNAL/bdwgc/libatomic_ops/src" \
        $TGT -c "$EXTERNAL/bdwgc/extra/gc.c" -o obj/zgc_amalgam.o 2>>err.log
@@ -581,7 +577,7 @@ n=0
 for f in "$EXTERNAL"/zlib/*.c; do
     out="obj/zl_$(basename "$f").o"
     [ -f "$out" ] && continue
-    $CLANG -x c -std=gnu99 -march=armv8-a $OPT -fPIC -fvisibility=hidden \
+    $CLANG -x c -std=gnu99 $ARCH_FLAGS $OPT -fPIC -fvisibility=hidden -fno-stack-protector \
            -DZ_PREFIX -DHAVE_HIDDEN -DNDEBUG -DANDROID \
            -I"$EXTERNAL/zlib" $TGT -c "$f" -o "$out" 2>>err.log &
     # Bounded like every other phase. These are small and there are only a
@@ -603,7 +599,7 @@ n=0
 for f in $(find -L "$BR" -name '*.c'); do
     out="obj/br_$(echo "$f" | tr -c 'A-Za-z0-9._-' '_').o"
     [ -f "$out" ] && continue
-    $CLANG -x c -std=gnu99 -march=armv8-a $OPT -fPIC -fvisibility=hidden \
+    $CLANG -x c -std=gnu99 $ARCH_FLAGS $OPT -fPIC -fvisibility=hidden -fno-stack-protector \
            -DNDEBUG -DANDROID -I"$BR/include" -I"$LIBIL2CPP" -I"$BR" \
            $TGT -c "$f" -o "$out" 2>>err.log &
     n=$((n+1)); [ $((n % JOBS)) -eq 0 ] && wait
@@ -705,6 +701,8 @@ echo "### PHASE D: linking libil2cpp.so"
     -Wl,-soname,libil2cpp.so \
     -Wl,-z,max-page-size=16384 \
     -Wl,--threads="$JOBS" \
+    -Wl,--gc-sections \
+    -Wl,--icf=safe \
     -Wl,--no-undefined \
     -o "$ROOT/libil2cpp.so" obj/*.o "$BASELIB" \
     -lc++_static -lc++abi -llog -lm -ldl -lc \

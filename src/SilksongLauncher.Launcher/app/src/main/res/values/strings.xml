@@ -38,13 +38,13 @@
     <string name="settings_auto_push_subtitle">Upload changed local saves when you return from the game.</string>
     <string name="settings_local_save_sync">Sync saves to Documents/SilksongSaves</string>
     <string name="settings_local_save_sync_subtitle">Mirror saves to a public folder so Syncthing or other apps can sync them without root. Survives uninstalls.</string>
-    <string name="settings_perf_overlay">In-game perf overlay</string>
-    <string name="settings_perf_overlay_subtitle">Minimal shows FPS. Detailed adds CPU and GPU load, RAM and battery.</string>
+    <string name="settings_perf_overlay">FPS counter</string>
+    <string name="settings_perf_overlay_subtitle">Shows live FPS on screen so you can see the exact effect of each preset.</string>
     <!-- Order matches SettingsStore.PerfOverlayMode. -->
     <string-array name="settings_perf_overlay_modes">
         <item>Off</item>
-        <item>Minimal</item>
-        <item>Detailed</item>
+        <item>FPS Only</item>
+        <item>Detailed (FPS + CPU/GPU)</item>
     </string-array>
 
     <string name="settings_skip_intro">Skip intro on startup</string>
@@ -75,90 +75,130 @@
     <string name="settings_wide_aspect">Unlock aspect ratio</string>
     <string name="settings_wide_aspect_subtitle">Remove the black bars on screens that are not 16:9. Some scenes may look odd.</string>
     <string name="settings_direct_present">Direct present</string>
-    <string name="settings_direct_present_subtitle">Lower input latency, especially at 60 Hz. Turn off if you see graphical glitches.</string>
+    <string name="settings_direct_present_subtitle">[Pacing] Lower input lag at 60 Hz; OFF gives smoother 90/120 Hz pacing.</string>
 
-    <!-- Performance & visuals settings -->
-    <string name="settings_section_perf">Performance &amp; Visuals</string>
-    <string name="settings_perf_boost">90 FPS Booster (ADPF + GPU/GC tuning)</string>
-    <string name="settings_perf_boost_subtitle">Locks panel refresh rate, enables Android Performance Hints, trims Boehm GC slices, runs DarknessCamera at 1/4-res, and disables unused 3D features.</string>
-    <string name="settings_world_scale">World render scale (Native HUD)</string>
-    <string name="settings_world_scale_subtitle">Uses Silksong\'s built-in world scaler so masks, silk spool, map, and text stay 100% razor-sharp native resolution while boosting heavy Citadel scenes.</string>
+    <!-- Graphics & FPS settings -->
+    <string name="settings_section_perf">Graphics &amp; FPS</string>
+    <string name="settings_graphics_preset">Graphics quality</string>
+    <!-- Order matches SettingsStore.GraphicsPreset. -->
+    <string-array name="settings_graphics_presets">
+        <item>Balanced (Recommended)</item>
+        <item>Performance (Max FPS)</item>
+        <item>Quality (Sharp 100%)</item>
+        <item>Original PC (Max Visuals)</item>
+        <item>Custom</item>
+    </string-array>
+    <string name="preset_impact_performance_visuals">Visuals: Clean art, 100% crisp HUD/text, 180p background blur, no bloom, lighter particles.</string>
+    <string name="preset_impact_performance_fps">FPS Impact: Maximum FPS (easiest 90 FPS lock everywhere · ~9× lighter GPU textures on re-port)</string>
+    <string name="preset_impact_balanced_visuals">Visuals: Sharp art (auto 90%–100% world, 100% crisp HUD), soft 180p blur, fast glow, no grain.</string>
+    <string name="preset_impact_balanced_fps">FPS Impact: Very High FPS (targets locked 90 FPS · ~6× lighter GPU textures on re-port)</string>
+    <string name="preset_impact_quality_visuals">Visuals: Full 100% native world &amp; HUD, sharper textures, 240p depth blur, fast glow.</string>
+    <string name="preset_impact_quality_fps">FPS Impact: Medium–High FPS (heavier in dense areas · best on faster phones/tablets)</string>
+    <string name="preset_impact_original_visuals">Visuals: Unmodified desktop PC shaders, full blur, full bloom, and film grain.</string>
+    <string name="preset_impact_original_fps">FPS Impact: Lowest FPS (heaviest GPU &amp; battery load · may dip in busy rooms)</string>
+    <string name="settings_advanced_graphics_show">Advanced graphics options ▾</string>
+    <string name="settings_advanced_graphics_hide">Hide advanced graphics options ▴</string>
+
+    <string name="settings_perf_boost">90 FPS engine boost</string>
+    <string name="settings_perf_boost_subtitle">[High FPS impact] Enables ADPF clock boosting, fast GC, quarter-res darkness &amp; grass batching. No visual loss.</string>
+    <string name="settings_world_scale">World resolution scale</string>
+    <string name="settings_world_scale_subtitle">[High FPS impact] Lowers only 2D world pixels in heavy rooms while keeping HUD, map &amp; text 100% razor-sharp.</string>
     <!-- Order matches SettingsStore.WorldScaleMode. -->
     <string-array name="settings_world_scale_modes">
-        <item>Dynamic 90 FPS (Sharp HUD)</item>
-        <item>60% Smooth 75 FPS / 100% HUD</item>
-        <item>65% World / 100% HUD</item>
-        <item>75% World / 100% HUD</item>
-        <item>85% World / 100% HUD</item>
+        <item>Auto 90 FPS (Sharp HUD)</item>
+        <item>60% Fast / 100% HUD</item>
+        <item>65% / 100% HUD</item>
+        <item>75% / 100% HUD</item>
+        <item>85% Sharp / 100% HUD</item>
         <item>100% Native World</item>
     </string-array>
     <string name="settings_shader_quality">Shader pipeline</string>
-    <string name="settings_shader_quality_subtitle">Mobile Optimized eliminates desktop GrabPass stalls on Adreno/Mali GPUs while keeping depth blur and lighting intact.</string>
+    <string name="settings_shader_quality_subtitle">[Medium FPS impact] Mobile skips heavy desktop GrabPass stalls while keeping lighting intact.</string>
     <!-- Order matches SettingsStore.ShaderQualityMode. -->
     <string-array name="settings_shader_quality_modes">
-        <item>Mobile Optimized (Recommended)</item>
+        <item>Mobile Optimized</item>
         <item>Desktop High</item>
     </string-array>
-    <string name="settings_target_fps">Frame rate cap</string>
-    <string name="settings_target_fps_subtitle">Auto uses your screen\'s maximum refresh rate (90 Hz on Tab A9+).</string>
+    <string name="settings_graphics_tier">Effects tier</string>
+    <string name="settings_graphics_tier_subtitle">[High FPS impact] Uses Silksong\'s built-in Switch handheld shaders &amp; effect limits (minimal visual difference).</string>
+    <!-- Order matches SettingsStore.GraphicsTier. -->
+    <string-array name="settings_graphics_tier_modes">
+        <item>Auto (Switch)</item>
+        <item>Very Low (Fastest)</item>
+        <item>Low (Switch)</item>
+        <item>Medium</item>
+        <item>High (Desktop)</item>
+    </string-array>
+    <string name="settings_texture_compression">Texture compression (ASTC)</string>
+    <string name="settings_texture_compression_subtitle">[Huge FPS impact · Re-port needed] Compresses desktop textures natively for Android GPUs (4×–9× less bandwidth).</string>
+    <!-- Order matches SettingsStore.TextureCompression. -->
+    <string-array name="settings_texture_compression_modes">
+        <item>Balanced (5×5 · Sharp &amp; Fast)</item>
+        <item>Performance (6×6 · Max FPS)</item>
+        <item>Quality (4×4 · Near-Lossless)</item>
+        <item>Off (Uncompressed · Slow)</item>
+    </string-array>
+    <string name="settings_target_fps">Frame rate limit</string>
+    <string name="settings_target_fps_subtitle">Higher = smoother motion, more battery. Auto matches your display (e.g. 90 Hz).</string>
     <string-array name="settings_target_fps_modes">
-        <item>Auto (Panel Max)</item>
+        <item>Auto (Screen Max)</item>
         <item>120 FPS</item>
         <item>90 FPS</item>
         <item>60 FPS</item>
         <item>30 FPS</item>
     </string-array>
-    <string name="settings_resolution">Render resolution</string>
-    <string name="settings_resolution_subtitle">Native renders at your full panel resolution (1920×1200 on Tab A9+).</string>
+    <string name="settings_resolution">Display resolution</string>
+    <string name="settings_resolution_subtitle">[High FPS impact] Scales the whole screen including HUD. Leave Native and use World Scale instead for crisp text.</string>
     <string-array name="settings_resolution_modes">
-        <item>Native (Full Res)</item>
+        <item>Native (Full Screen)</item>
         <item>1080p</item>
         <item>900p</item>
         <item>720p</item>
         <item>540p</item>
     </string-array>
-    <string name="settings_visual_mode">Visual preset</string>
-    <string name="settings_visual_mode_subtitle">Fun color &amp; clarity themes! Boss Clarity disables heavy blur/grain &amp; lowers camera shake for locked 90 FPS.</string>
+    <string name="settings_visual_mode">Color theme</string>
+    <string name="settings_visual_mode_subtitle">Changes color mood &amp; contrast. Minimal FPS impact.</string>
     <string-array name="settings_visual_modes">
         <item>Classic Pharloom</item>
         <item>Vibrant Citadel</item>
-        <item>Boss Clarity (Max FPS)</item>
+        <item>Boss Clarity (Cleanest)</item>
         <item>Silk &amp; Ink (Noir)</item>
         <item>Golden Dream</item>
     </string-array>
-    <string name="settings_blur_quality">Depth blur planes</string>
-    <string name="settings_blur_quality_subtitle">Silksong\'s foreground/background Gaussian blur passes. Reduced or Off saves significant Adreno GPU fillrate.</string>
+    <string name="settings_blur_quality">Background blur</string>
+    <string name="settings_blur_quality_subtitle">[Medium–High FPS impact] 180p Ultra-Fast keeps soft parallax depth with zero blur passes.</string>
     <string-array name="settings_blur_modes">
-        <item>Full</item>
-        <item>Reduced (Faster)</item>
-        <item>Off (Max GPU Headroom)</item>
-    </string-array>
-    <string name="settings_bloom_quality">Bloom &amp; glow</string>
-    <string name="settings_bloom_quality_subtitle">Fast uses low-res single-pass bloom to keep glow while cutting GPU cost.</string>
-    <string-array name="settings_bloom_modes">
-        <item>Full</item>
-        <item>Fast (Low-Res)</item>
+        <item>180p Ultra-Fast</item>
+        <item>240p Reduced</item>
+        <item>Full (Desktop)</item>
         <item>Off</item>
     </string-array>
-    <string name="settings_film_grain">Film grain &amp; post-FX</string>
-    <string name="settings_film_grain_subtitle">Remove fullscreen noise grain (Clean) or also chromatic aberration &amp; dithering (Ultra Clean).</string>
-    <string-array name="settings_film_grain_modes">
-        <item>Default</item>
-        <item>Clean (No Grain)</item>
-        <item>Ultra Clean (No Grain / CA)</item>
+    <string name="settings_bloom_quality">Bloom &amp; glow</string>
+    <string name="settings_bloom_quality_subtitle">[Medium FPS impact] Fast keeps soft glow at low GPU cost; Off gives extra boss-fight FPS.</string>
+    <string-array name="settings_bloom_modes">
+        <item>Full</item>
+        <item>Fast</item>
+        <item>Off</item>
     </string-array>
-    <string name="settings_particle_density">Particle density</string>
-    <string name="settings_particle_density_subtitle">Caps simultaneous scene particles during busy boss fights.</string>
+    <string name="settings_film_grain">Film grain &amp; noise</string>
+    <string name="settings_film_grain_subtitle">[Low–Medium FPS impact] Clean removes grainy noise and skips an extra full-screen pass.</string>
+    <string-array name="settings_film_grain_modes">
+        <item>Default (Grainy)</item>
+        <item>Clean (No Grain)</item>
+        <item>Ultra Clean</item>
+    </string-array>
+    <string name="settings_particle_density">Particles</string>
+    <string name="settings_particle_density_subtitle">[Low–Medium FPS impact] Lowers dust/spark counts during intense fights.</string>
     <string-array name="settings_particle_modes">
         <item>100% (Full)</item>
         <item>75%</item>
         <item>50%</item>
         <item>25% (Minimal)</item>
     </string-array>
-    <string name="settings_crisp_textures">Crisp 2D artwork (negative mip bias)</string>
-    <string name="settings_crisp_textures_subtitle">Sharpens hand-drawn sprites and backgrounds on high-DPI screens.</string>
-    <string name="settings_porting_profile">On-device porting speed</string>
-    <string name="settings_porting_profile_subtitle">Fastest prunes unused DLLs, enables Unity Full Generic Sharing, and compiles cold libraries fast (~75-80% faster porting). Applies on next re-port.</string>
+    <string name="settings_crisp_textures">Extra sharp 2D art</string>
+    <string name="settings_crisp_textures_subtitle">[Tiny FPS impact] Slightly sharpens scaled sprites on high-DPI screens.</string>
+    <string name="settings_porting_profile">Build speed (re-port)</string>
+    <string name="settings_porting_profile_subtitle">Fastest keeps gameplay at full -O2 speed while building much faster. Applies on next re-port.</string>
     <string-array name="settings_porting_profiles">
         <item>Fastest (~80% Faster)</item>
         <item>Balanced</item>

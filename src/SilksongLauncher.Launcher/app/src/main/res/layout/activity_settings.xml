@@ -121,40 +121,6 @@
         android:layout_marginBottom="16dp"
         android:layout_marginStart="4dp" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp">
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="@string/settings_perf_overlay"
-            android:textColor="@color/text_primary"
-            android:textSize="15sp" />
-
-        <Spinner
-            android:id="@+id/sp_perf_overlay"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:spinnerMode="dropdown"
-            android:backgroundTint="@color/text_primary"
-            android:popupBackground="@color/surface_control" />
-    </LinearLayout>
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/settings_perf_overlay_subtitle"
-        android:textColor="@color/text_dim"
-        android:textSize="12sp"
-        android:layout_marginBottom="16dp"
-        android:layout_marginStart="4dp" />
-
     <!-- ───── Dual screen ───── -->
 
     <Switch
@@ -214,31 +180,10 @@
         android:text="@string/settings_wide_aspect_subtitle"
         android:textColor="@color/text_dim"
         android:textSize="12sp"
-        android:layout_marginBottom="16dp"
-        android:layout_marginStart="4dp" />
-
-    <!-- ───── Direct present ───── -->
-
-    <Switch
-        android:id="@+id/sw_direct_present"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/settings_direct_present"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/settings_direct_present_subtitle"
-        android:textColor="@color/text_dim"
-        android:textSize="12sp"
         android:layout_marginBottom="20dp"
         android:layout_marginStart="4dp" />
 
-    <!-- ───── Performance & Visuals ───── -->
+    <!-- ───── Graphics & FPS (Simple first, Advanced collapsed) ───── -->
 
     <View
         android:layout_width="match_parent"
@@ -256,73 +201,45 @@
         android:textStyle="bold"
         android:layout_marginBottom="12dp" />
 
-    <Switch
-        android:id="@+id/sw_perf_boost"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/settings_perf_boost"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/settings_perf_boost_subtitle"
-        android:textColor="@color/text_dim"
-        android:textSize="12sp"
-        android:layout_marginBottom="16dp"
-        android:layout_marginStart="4dp" />
-
+    <!-- 1. Master Graphics Quality preset -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
         android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp">
+        android:layout_marginBottom="6dp">
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/settings_visual_mode" android:textColor="@color/text_primary" android:textSize="15sp" />
-        <Spinner android:id="@+id/sp_visual_mode" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/settings_graphics_preset" android:textColor="@color/text_primary" android:textSize="15sp" android:textStyle="bold" />
+        <Spinner android:id="@+id/sp_graphics_preset" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
     </LinearLayout>
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/settings_visual_mode_subtitle" android:textColor="@color/text_dim"
-        android:textSize="12sp" android:layout_marginBottom="16dp" android:layout_marginStart="4dp" />
 
+    <!-- Live Visuals vs FPS impact summary card -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/settings_world_scale" android:textColor="@color/text_primary" android:textSize="15sp" />
-        <Spinner android:id="@+id/sp_world_scale" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        android:orientation="vertical"
+        android:background="@color/surface_panel"
+        android:padding="12dp"
+        android:layout_marginBottom="16dp">
+        <TextView
+            android:id="@+id/tv_preset_impact_visuals"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_muted"
+            android:textSize="12sp"
+            android:layout_marginBottom="4dp" />
+        <TextView
+            android:id="@+id/tv_preset_impact_fps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
     </LinearLayout>
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/settings_world_scale_subtitle" android:textColor="@color/text_dim"
-        android:textSize="12sp" android:layout_marginBottom="16dp" android:layout_marginStart="4dp" />
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/settings_shader_quality" android:textColor="@color/text_primary" android:textSize="15sp" />
-        <Spinner android:id="@+id/sp_shader_quality" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
-    </LinearLayout>
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/settings_shader_quality_subtitle" android:textColor="@color/text_dim"
-        android:textSize="12sp" android:layout_marginBottom="16dp" android:layout_marginStart="4dp" />
-
+    <!-- 2. Frame rate cap -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -339,6 +256,7 @@
         android:text="@string/settings_target_fps_subtitle" android:textColor="@color/text_dim"
         android:textSize="12sp" android:layout_marginBottom="16dp" android:layout_marginStart="4dp" />
 
+    <!-- 3. Color theme -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -347,14 +265,15 @@
         android:layout_marginTop="4dp"
         android:layout_marginBottom="2dp">
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/settings_resolution" android:textColor="@color/text_primary" android:textSize="15sp" />
-        <Spinner android:id="@+id/sp_resolution" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/settings_visual_mode" android:textColor="@color/text_primary" android:textSize="15sp" />
+        <Spinner android:id="@+id/sp_visual_mode" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
     </LinearLayout>
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/settings_resolution_subtitle" android:textColor="@color/text_dim"
+        android:text="@string/settings_visual_mode_subtitle" android:textColor="@color/text_dim"
         android:textSize="12sp" android:layout_marginBottom="16dp" android:layout_marginStart="4dp" />
 
+    <!-- 4. FPS counter -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -363,96 +282,193 @@
         android:layout_marginTop="4dp"
         android:layout_marginBottom="2dp">
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/settings_blur_quality" android:textColor="@color/text_primary" android:textSize="15sp" />
-        <Spinner android:id="@+id/sp_blur_quality" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/settings_perf_overlay" android:textColor="@color/text_primary" android:textSize="15sp" />
+        <Spinner android:id="@+id/sp_perf_overlay" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
     </LinearLayout>
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/settings_blur_quality_subtitle" android:textColor="@color/text_dim"
-        android:textSize="12sp" android:layout_marginBottom="16dp" android:layout_marginStart="4dp" />
+        android:text="@string/settings_perf_overlay_subtitle" android:textColor="@color/text_dim"
+        android:textSize="12sp" android:layout_marginBottom="14dp" android:layout_marginStart="4dp" />
+
+    <!-- Collapsible Advanced Graphics toggle (collapsed by default) -->
+    <Button
+        android:id="@+id/btn_toggle_advanced_graphics"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/settings_advanced_graphics_show"
+        android:textColor="@color/text_muted"
+        android:textSize="13sp"
+        android:backgroundTint="@color/surface_panel"
+        android:paddingStart="14dp"
+        android:paddingEnd="14dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:minHeight="0dp"
+        android:layout_marginBottom="16dp" />
 
     <LinearLayout
+        android:id="@+id/advanced_graphics_container"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/settings_bloom_quality" android:textColor="@color/text_primary" android:textSize="15sp" />
-        <Spinner android:id="@+id/sp_bloom_quality" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        android:orientation="vertical"
+        android:visibility="gone"
+        android:paddingStart="10dp"
+        android:layout_marginBottom="8dp">
+
+        <Switch
+            android:id="@+id/sw_perf_boost"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_perf_boost"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="2dp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_perf_boost_subtitle"
+            android:textColor="@color/text_dim"
+            android:textSize="12sp"
+            android:layout_marginBottom="14dp"
+            android:layout_marginStart="4dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="2dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/settings_world_scale" android:textColor="@color/text_primary" android:textSize="15sp" />
+            <Spinner android:id="@+id/sp_world_scale" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_world_scale_subtitle" android:textColor="@color/text_dim"
+            android:textSize="12sp" android:layout_marginBottom="14dp" android:layout_marginStart="4dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="2dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/settings_graphics_tier" android:textColor="@color/text_primary" android:textSize="15sp" />
+            <Spinner android:id="@+id/sp_graphics_tier" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_graphics_tier_subtitle" android:textColor="@color/text_dim"
+            android:textSize="12sp" android:layout_marginBottom="14dp" android:layout_marginStart="4dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="2dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/settings_texture_compression" android:textColor="@color/text_primary" android:textSize="15sp" />
+            <Spinner android:id="@+id/sp_texture_compression" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_texture_compression_subtitle" android:textColor="@color/text_dim"
+            android:textSize="12sp" android:layout_marginBottom="14dp" android:layout_marginStart="4dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="2dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/settings_blur_quality" android:textColor="@color/text_primary" android:textSize="15sp" />
+            <Spinner android:id="@+id/sp_blur_quality" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_blur_quality_subtitle" android:textColor="@color/text_dim"
+            android:textSize="12sp" android:layout_marginBottom="14dp" android:layout_marginStart="4dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="2dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/settings_bloom_quality" android:textColor="@color/text_primary" android:textSize="15sp" />
+            <Spinner android:id="@+id/sp_bloom_quality" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_bloom_quality_subtitle" android:textColor="@color/text_dim"
+            android:textSize="12sp" android:layout_marginBottom="14dp" android:layout_marginStart="4dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="2dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/settings_film_grain" android:textColor="@color/text_primary" android:textSize="15sp" />
+            <Spinner android:id="@+id/sp_film_grain" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_film_grain_subtitle" android:textColor="@color/text_dim"
+            android:textSize="12sp" android:layout_marginBottom="14dp" android:layout_marginStart="4dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="2dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/settings_particle_density" android:textColor="@color/text_primary" android:textSize="15sp" />
+            <Spinner android:id="@+id/sp_particle_density" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_particle_density_subtitle" android:textColor="@color/text_dim"
+            android:textSize="12sp" android:layout_marginBottom="14dp" android:layout_marginStart="4dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="2dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/settings_shader_quality" android:textColor="@color/text_primary" android:textSize="15sp" />
+            <Spinner android:id="@+id/sp_shader_quality" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_shader_quality_subtitle" android:textColor="@color/text_dim"
+            android:textSize="12sp" android:layout_marginBottom="14dp" android:layout_marginStart="4dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="2dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/settings_resolution" android:textColor="@color/text_primary" android:textSize="15sp" />
+            <Spinner android:id="@+id/sp_resolution" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_resolution_subtitle" android:textColor="@color/text_dim"
+            android:textSize="12sp" android:layout_marginBottom="14dp" android:layout_marginStart="4dp" />
+
+        <Switch
+            android:id="@+id/sw_crisp_textures"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_crisp_textures"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="2dp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_crisp_textures_subtitle"
+            android:textColor="@color/text_dim"
+            android:textSize="12sp"
+            android:layout_marginBottom="14dp"
+            android:layout_marginStart="4dp" />
+
+        <Switch
+            android:id="@+id/sw_direct_present"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_direct_present"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="2dp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_direct_present_subtitle"
+            android:textColor="@color/text_dim"
+            android:textSize="12sp"
+            android:layout_marginBottom="14dp"
+            android:layout_marginStart="4dp" />
+
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="4dp" android:layout_marginBottom="2dp">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/settings_porting_profile" android:textColor="@color/text_primary" android:textSize="15sp" />
+            <Spinner android:id="@+id/sp_porting_profile" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
+        </LinearLayout>
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="@string/settings_porting_profile_subtitle" android:textColor="@color/text_dim"
+            android:textSize="12sp" android:layout_marginBottom="16dp" android:layout_marginStart="4dp" />
     </LinearLayout>
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/settings_bloom_quality_subtitle" android:textColor="@color/text_dim"
-        android:textSize="12sp" android:layout_marginBottom="16dp" android:layout_marginStart="4dp" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/settings_film_grain" android:textColor="@color/text_primary" android:textSize="15sp" />
-        <Spinner android:id="@+id/sp_film_grain" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
-    </LinearLayout>
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/settings_film_grain_subtitle" android:textColor="@color/text_dim"
-        android:textSize="12sp" android:layout_marginBottom="16dp" android:layout_marginStart="4dp" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/settings_particle_density" android:textColor="@color/text_primary" android:textSize="15sp" />
-        <Spinner android:id="@+id/sp_particle_density" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
-    </LinearLayout>
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/settings_particle_density_subtitle" android:textColor="@color/text_dim"
-        android:textSize="12sp" android:layout_marginBottom="16dp" android:layout_marginStart="4dp" />
-
-    <Switch
-        android:id="@+id/sw_crisp_textures"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/settings_crisp_textures"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/settings_crisp_textures_subtitle"
-        android:textColor="@color/text_dim"
-        android:textSize="12sp"
-        android:layout_marginBottom="16dp"
-        android:layout_marginStart="4dp" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="2dp">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/settings_porting_profile" android:textColor="@color/text_primary" android:textSize="15sp" />
-        <Spinner android:id="@+id/sp_porting_profile" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:spinnerMode="dropdown" android:backgroundTint="@color/text_primary" android:popupBackground="@color/surface_control" />
-    </LinearLayout>
-    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:text="@string/settings_porting_profile_subtitle" android:textColor="@color/text_dim"
-        android:textSize="12sp" android:layout_marginBottom="24dp" android:layout_marginStart="4dp" />
 
     <!-- ───── Clear the build ─────
          Last, and visually separated, because it is the only control here

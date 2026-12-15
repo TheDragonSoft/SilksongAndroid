@@ -30,6 +30,7 @@ internal static class Program
             ("rejected assemblies unavailable to string targets", RejectedStringTarget),
             ("generic member resolution remains best-effort", GenericMembers),
             ("builtin weave survives plugin composition", BuiltinComposition),
+            ("builtin perf gate blur downsample and effects hook", BuiltinPerfGate),
             ("__instance on a static target is null", StaticInstance),
         };
         var failed = 0;
@@ -429,6 +430,118 @@ internal static class Program
         Equal(11.1f, aspect.Invoke(null, null), "builtin gate still works");
         run.Enable("Post");
         Equal((131, 3), run.Call(1), "plugin weave coexists with builtin");
+    }
+
+    static void BuiltinPerfGate()
+    {
+        using var fixture = new Fixture();
+        var mod = fixture.Game.MainModule;
+        var int32 = mod.TypeSystem.Int32;
+        var voidType = mod.TypeSystem.Void;
+
+        // Synthetic RenderTexture with width/height getters + static GetTemporary(int, int)
+        var rtType = Fixture.Type(fixture.Game, "RenderTexture", isStatic: false);
+        rtType.Namespace = "";
+        var wField = new FieldDefinition("w", FieldAttributes.Public, int32);
+        var hField = new FieldDefinition("h", FieldAttributes.Public, int32);
+        var lastWField = new FieldDefinition("LastW", FieldAttributes.Public | FieldAttributes.Static, int32);
+        var lastHField = new FieldDefinition("LastH", FieldAttributes.Public | FieldAttributes.Static, int32);
+        rtType.Fields.Add(wField);
+        rtType.Fields.Add(hField);
+        rtType.Fields.Add(lastWField);
+        rtType.Fields.Add(lastHField);
+
+        var getW = Fixture.Method(rtType, "get_width", int32, isStatic: false);
+        var gwil = getW.Body.GetILProcessor();
+        gwil.Emit(OpCodes.Ldarg_0);
+        gwil.Emit(OpCodes.Ldfld, wField);
+        gwil.Emit(OpCodes.Ret);
+
+        var getH = Fixture.Method(rtType, "get_height", int32, isStatic: false);
+        var ghil = getH.Body.GetILProcessor();
+        ghil.Emit(OpCodes.Ldarg_0);
+        ghil.Emit(OpCodes.Ldfld, hField);
+        ghil.Emit(OpCodes.Ret);
+
+        var getTemp = Fixture.Method(rtType, "GetTemporary", rtType, isStatic: true);
+        Fixture.Parameter(getTemp, "w", int32);
+        Fixture.Parameter(getTemp, "h", int32);
+        var gtil = getTemp.Body.GetILProcessor();
+        gtil.Emit(OpCodes.Ldarg_0);
+        gtil.Emit(OpCodes.Stsfld, lastWField);
+        gtil.Emit(OpCodes.Ldarg_1);
+        gtil.Emit(OpCodes.Stsfld, lastHField);
+        gtil.Emit(OpCodes.Ldnull);
+        gtil.Emit(OpCodes.Ret);
+
+        // Synthetic CameraBlurPlane.OnRenderImage(RenderTexture src, RenderTexture dst)
+        var blurType = Fixture.Type(fixture.Game, "CameraBlurPlane", isStatic: false);
+        blurType.Namespace = "";
+        var onRender = Fixture.Method(blurType, "OnRenderImage", voidType, isStatic: false);
+        Fixture.Parameter(onRender, "src", rtType);
+        Fixture.Parameter(onRender, "dst", rtType);
+        var bril = onRender.Body.GetILProcessor();
+        bril.Emit(OpCodes.Ldarg_1);
+        bril.Emit(OpCodes.Callvirt, getW);
+        bril.Emit(OpCodes.Ldarg_1);
+        bril.Emit(OpCodes.Callvirt, getH);
+        bril.Emit(OpCodes.Call, getTemp);
+        bril.Emit(OpCodes.Pop);
+        bril.Emit(OpCodes.Ret);
+
+        // Synthetic CameraController.ApplyEffectConfiguration()
+        var camType = Fixture.Type(fixture.Game, "CameraController", isStatic: false);
+        camType.Namespace = "";
+        var apply = Fixture.Method(camType, "ApplyEffectConfiguration", voidType, isStatic: false);
+        apply.Body.GetILProcessor().Emit(OpCodes.Ret);
+
+        fixture.Game.Write(Path.Combine(fixture.Staged, "Assembly-CSharp.dll"));
+
+        var notes1 = Builtin.Apply(fixture.Staged);
+        True(notes1.Any(n => n.Contains("blur downsample: CameraBlurPlane")), "blur downsample woven");
+        True(notes1.Any(n => n.Contains("effects hook: CameraController")), "effects hook woven");
+
+        var notes2 = Builtin.Apply(fixture.Staged);
+        True(notes2.Any(n => n.Contains("blur downsample: already woven")), "blur downsample idempotent");
+        True(notes2.Any(n => n.Contains("effects hook: already woven")), "effects hook idempotent");
+
+        using var run = fixture.Load();
+        var rtRuntime = run.Target.Assembly.GetType("RenderTexture")!;
+        var src = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(rtRuntime);
+        rtRuntime.GetField("w")!.SetValue(src, 1920);
+        rtRuntime.GetField("h")!.SetValue(src, 1200);
+        var blurInst = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
+            run.Target.Assembly.GetType("CameraBlurPlane")!);
+        var onRenderMi = blurInst.GetType().GetMethod("OnRenderImage")!;
+
+        // Default div=0 preserves stock dimensions.
+        onRenderMi.Invoke(blurInst, new[] { src, null });
+        Equal(1920, rtRuntime.GetField("LastW")!.GetValue(null), "stock blur width");
+        Equal(1200, rtRuntime.GetField("LastH")!.GetValue(null), "stock blur height");
+
+        // Div=4 downsamples to quarter-res (480x300).
+        var perfGate = run.Target.Assembly.GetType(Builtin.PerfGateType)!;
+        perfGate.GetField(Builtin.BlurDivField)!.SetValue(null, 4);
+        onRenderMi.Invoke(blurInst, new[] { src, null });
+        Equal(480, rtRuntime.GetField("LastW")!.GetValue(null), "quarter-res blur width");
+        Equal(300, rtRuntime.GetField("LastH")!.GetValue(null), "quarter-res blur height");
+
+        // Small dimension clamps to 64 (or original if < 64).
+        rtRuntime.GetField("w")!.SetValue(src, 100);
+        rtRuntime.GetField("h")!.SetValue(src, 32);
+        onRenderMi.Invoke(blurInst, new[] { src, null });
+        Equal(64, rtRuntime.GetField("LastW")!.GetValue(null), "clamped min blur width");
+        Equal(32, rtRuntime.GetField("LastH")!.GetValue(null), "small blur height preserved");
+
+        // Effects hook fires Action when set and is a safe no-op when null.
+        var camInst = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
+            run.Target.Assembly.GetType("CameraController")!);
+        var applyMi = camInst.GetType().GetMethod("ApplyEffectConfiguration")!;
+        applyMi.Invoke(camInst, null); // null callback must not throw
+        int fired = 0;
+        perfGate.GetField(Builtin.EffectsAppliedField)!.SetValue(null, new Action(() => fired++));
+        applyMi.Invoke(camInst, null);
+        Equal(1, fired, "effects applied callback fired");
     }
 
     static void StaticInstance()

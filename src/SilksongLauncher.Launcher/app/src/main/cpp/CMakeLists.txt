@@ -8,7 +8,7 @@
 # a library is what a library should be.
 
 cmake_minimum_required(VERSION 3.22.1)
-project(monojni C)
+project(monojni C CXX)
 
 add_library(monojni SHARED monojni.c)
 
@@ -31,3 +31,39 @@ target_link_libraries(monojni log dl)
 add_library(directpresent SHARED directpresent.c)
 target_link_options(directpresent PRIVATE "-Wl,-z,max-page-size=16384")
 target_link_libraries(directpresent android log dl)
+
+# texopt -- native ARM64 NEON BC7/DXT -> ASTC transcoder P/Invoked by
+# BundleSurgery during on-device content retargeting. See texopt.cpp.
+file(GLOB ASTCENC_SOURCES "third_party/astcenc/astcenc_*.cpp")
+add_library(texopt SHARED texopt.cpp ${ASTCENC_SOURCES})
+set_target_properties(texopt PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+)
+target_include_directories(texopt PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/astcenc
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/bcdec
+)
+target_compile_definitions(texopt PRIVATE
+    ASTCENC_NEON=1
+    ASTCENC_SSE=0
+    ASTCENC_AVX=0
+    ASTCENC_POPCNT=0
+    ASTCENC_F16C=0
+    ASTCENC_SVE=0
+    ASTCENC_DECOMPRESS_ONLY=0
+)
+# Never pass -ffast-math here: astc-encoder rejects non-IEEE float behavior.
+target_compile_options(texopt PRIVATE
+    -O3
+    -fvisibility=hidden
+    -ffunction-sections
+    -fdata-sections
+    -Wno-unused-function
+)
+target_link_options(texopt PRIVATE
+    "-Wl,-z,max-page-size=16384"
+    "-Wl,--gc-sections"
+)
+target_link_libraries(texopt log)

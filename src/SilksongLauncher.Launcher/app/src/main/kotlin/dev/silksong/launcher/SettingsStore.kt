@@ -93,9 +93,48 @@ class SettingsStore(context: Context) {
     }
 
     enum class BlurQuality(val key: String) {
-        FULL("full"), REDUCED("reduced"), OFF("off");
+        FAST_BG("fast_bg"), REDUCED("reduced"), FULL("full"), OFF("off");
         companion object {
-            fun fromKey(k: String?): BlurQuality = values().firstOrNull { it.key == k } ?: REDUCED
+            fun fromKey(k: String?): BlurQuality = values().firstOrNull { it.key == k } ?: FAST_BG
+        }
+    }
+
+    enum class GraphicsTier(val key: String) {
+        AUTO("auto"),
+        VERY_LOW("very_low"),
+        LOW("low"),
+        MEDIUM("medium"),
+        HIGH("high"),
+        ;
+        companion object {
+            fun fromKey(k: String?): GraphicsTier = values().firstOrNull { it.key == k } ?: AUTO
+        }
+    }
+
+    enum class TextureCompression(val key: String) {
+        BALANCED("balanced"),
+        PERFORMANCE("performance"),
+        QUALITY("quality"),
+        OFF("off"),
+        ;
+        companion object {
+            fun fromKey(k: String?): TextureCompression = values().firstOrNull { it.key == k } ?: BALANCED
+        }
+    }
+
+    /**
+     * Master graphics preset that configures all underlying GPU/effect knobs in one pick.
+     * Order matches R.array.settings_graphics_presets.
+     */
+    enum class GraphicsPreset(val key: String) {
+        BALANCED("balanced"),
+        PERFORMANCE("performance"),
+        QUALITY("quality"),
+        ORIGINAL("original"),
+        CUSTOM("custom"),
+        ;
+        companion object {
+            fun fromKey(k: String?): GraphicsPreset = values().firstOrNull { it.key == k } ?: BALANCED
         }
     }
 
@@ -227,7 +266,7 @@ class SettingsStore(context: Context) {
      * launch, so it takes effect on the next one.
      */
     var directPresent: Boolean
-        get() = prefs.getBoolean(KEY_DIRECT_PRESENT, true)
+        get() = prefs.getBoolean(KEY_DIRECT_PRESENT, false)
         set(value) { prefs.edit().putBoolean(KEY_DIRECT_PRESENT, value).apply() }
 
     /** Porting speed profile (Fastest uses dead-DLL pruning + Full Generic Sharing + tiered -O0/-Os). */
@@ -257,8 +296,80 @@ class SettingsStore(context: Context) {
         set(value) { prefs.edit().putString(KEY_SHADER_QUALITY, value.key).apply() }
 
     var blurQuality: BlurQuality
-        get() = BlurQuality.fromKey(prefs.getString(KEY_BLUR_QUALITY, BlurQuality.REDUCED.key))
+        get() = BlurQuality.fromKey(prefs.getString(KEY_BLUR_QUALITY, BlurQuality.FAST_BG.key))
         set(value) { prefs.edit().putString(KEY_BLUR_QUALITY, value.key).apply() }
+
+    var graphicsTier: GraphicsTier
+        get() = GraphicsTier.fromKey(prefs.getString(KEY_GRAPHICS_TIER, GraphicsTier.AUTO.key))
+        set(value) { prefs.edit().putString(KEY_GRAPHICS_TIER, value.key).apply() }
+
+    var textureCompression: TextureCompression
+        get() = TextureCompression.fromKey(prefs.getString(KEY_TEXTURE_COMPRESSION, TextureCompression.BALANCED.key))
+        set(value) { prefs.edit().putString(KEY_TEXTURE_COMPRESSION, value.key).apply() }
+
+    var graphicsPreset: GraphicsPreset
+        get() = GraphicsPreset.fromKey(prefs.getString(KEY_GRAPHICS_PRESET, GraphicsPreset.BALANCED.key))
+        set(value) { prefs.edit().putString(KEY_GRAPHICS_PRESET, value.key).apply() }
+
+    /** Applies a coordinated preset to every underlying graphics/performance knob. */
+    fun applyGraphicsPreset(preset: GraphicsPreset) {
+        graphicsPreset = preset
+        when (preset) {
+            GraphicsPreset.PERFORMANCE -> {
+                perfBoost = true
+                worldScale = WorldScaleMode.DYNAMIC
+                graphicsTier = GraphicsTier.VERY_LOW
+                shaderQuality = ShaderQualityMode.MOBILE
+                renderResolution = ResolutionOption.NATIVE
+                blurQuality = BlurQuality.FAST_BG
+                bloomQuality = BloomQuality.OFF
+                filmGrain = FilmGrainMode.ULTRA_CLEAN
+                particleDensity = ParticleDensity.P50
+                textureCompression = TextureCompression.PERFORMANCE
+                crispTextures = false
+            }
+            GraphicsPreset.BALANCED -> {
+                perfBoost = true
+                worldScale = WorldScaleMode.DYNAMIC
+                graphicsTier = GraphicsTier.AUTO
+                shaderQuality = ShaderQualityMode.MOBILE
+                renderResolution = ResolutionOption.NATIVE
+                blurQuality = BlurQuality.FAST_BG
+                bloomQuality = BloomQuality.FAST
+                filmGrain = FilmGrainMode.CLEAN
+                particleDensity = ParticleDensity.P100
+                textureCompression = TextureCompression.BALANCED
+                crispTextures = false
+            }
+            GraphicsPreset.QUALITY -> {
+                perfBoost = true
+                worldScale = WorldScaleMode.P100
+                graphicsTier = GraphicsTier.MEDIUM
+                shaderQuality = ShaderQualityMode.MOBILE
+                renderResolution = ResolutionOption.NATIVE
+                blurQuality = BlurQuality.REDUCED
+                bloomQuality = BloomQuality.FAST
+                filmGrain = FilmGrainMode.CLEAN
+                particleDensity = ParticleDensity.P100
+                textureCompression = TextureCompression.QUALITY
+                crispTextures = true
+            }
+            GraphicsPreset.ORIGINAL -> {
+                perfBoost = false
+                worldScale = WorldScaleMode.P100
+                graphicsTier = GraphicsTier.HIGH
+                shaderQuality = ShaderQualityMode.HIGH
+                renderResolution = ResolutionOption.NATIVE
+                blurQuality = BlurQuality.FULL
+                bloomQuality = BloomQuality.FULL
+                filmGrain = FilmGrainMode.DEFAULT
+                particleDensity = ParticleDensity.P100
+                textureCompression = TextureCompression.QUALITY
+                crispTextures = false
+            }
+            GraphicsPreset.CUSTOM -> Unit
+        }
+    }
 
     var bloomQuality: BloomQuality
         get() = BloomQuality.fromKey(prefs.getString(KEY_BLOOM_QUALITY, BloomQuality.FAST.key))
@@ -293,11 +404,15 @@ class SettingsStore(context: Context) {
         if (!ov.isFile) return false
         return try {
             val map = parseKv(ov)
+            map[KEY_GRAPHICS_PRESET]?.let { graphicsPreset = GraphicsPreset.fromKey(it) }
             map[KEY_WORLD_SCALE]?.let { worldScale = WorldScaleMode.fromKey(it) }
             map[KEY_VISUAL_MODE]?.let { visualMode = VisualMode.fromKey(it) }
+            map[KEY_GRAPHICS_TIER]?.let { graphicsTier = GraphicsTier.fromKey(it) }
             map[KEY_BLUR_QUALITY]?.let { blurQuality = BlurQuality.fromKey(it) }
             map[KEY_BLOOM_QUALITY]?.let { bloomQuality = BloomQuality.fromKey(it) }
             map[KEY_FILM_GRAIN]?.let { filmGrain = FilmGrainMode.fromKey(it) }
+            map[KEY_PARTICLE_DENSITY]?.toIntOrNull()?.let { particleDensity = ParticleDensity.fromPct(it) }
+            map[KEY_SHADER_QUALITY]?.let { shaderQuality = ShaderQualityMode.fromKey(it) }
             val po = map[KEY_PERF_OVERLAY]?.equals("true", ignoreCase = true)
             val pm = map[KEY_PERF_OVERLAY_MODE]
             if (po != null) {
@@ -337,8 +452,10 @@ class SettingsStore(context: Context) {
             append(KEY_WIDE_ASPECT).append('=').append(wideAspect).append('\n')
             append(KEY_DIRECT_PRESENT).append('=').append(directPresent).append('\n')
             append(KEY_PERF_BOOST).append('=').append(perfBoost).append('\n')
+            append(KEY_GRAPHICS_PRESET).append('=').append(graphicsPreset.key).append('\n')
             append(KEY_WORLD_SCALE).append('=').append(worldScale.key).append('\n')
             append(KEY_SHADER_QUALITY).append('=').append(shaderQuality.key).append('\n')
+            append(KEY_GRAPHICS_TIER).append('=').append(graphicsTier.key).append('\n')
             if (targetFps.fps > 0) append(KEY_TARGET_FPS).append('=').append(targetFps.fps).append('\n')
             if (renderResolution.shortSide > 0) append(KEY_RENDER_SHORT_SIDE).append('=').append(renderResolution.shortSide).append('\n')
             append(KEY_BLUR_QUALITY).append('=').append(blurQuality.key).append('\n')
@@ -383,8 +500,11 @@ class SettingsStore(context: Context) {
         const val KEY_DIRECT_PRESENT = "direct_present"
         const val KEY_PORTING_PROFILE = "porting_profile"
         const val KEY_PERF_BOOST = "perf_boost"
+        const val KEY_GRAPHICS_PRESET = "graphics_preset"
         const val KEY_WORLD_SCALE = "world_scale"
         const val KEY_SHADER_QUALITY = "shader_quality"
+        const val KEY_GRAPHICS_TIER = "graphics_tier"
+        const val KEY_TEXTURE_COMPRESSION = "texture_compression"
         const val KEY_TARGET_FPS = "target_fps"
         const val KEY_RENDER_SHORT_SIDE = "render_short_side"
         const val KEY_BLUR_QUALITY = "blur_quality"

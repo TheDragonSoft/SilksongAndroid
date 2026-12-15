@@ -1689,8 +1689,9 @@ class SetupActivity : Activity() {
                 // process is left the same answer, so it can remake the link
                 // itself if it comes back and finds it gone.
                 withContext(Dispatchers.IO) { DepotLocation.relink(this@SetupActivity, depot) }
+                val astcMode = SettingsStore(this@SetupActivity).textureCompression
                 benchStage("content_retarget") {
-                    PlayerImage.retargetContent(depot, this@SetupActivity, out, assets)
+                    PlayerImage.retargetContent(depot, this@SetupActivity, out, assets, astcMode)
                         .collect { setBusy(true, it.step, it.fraction, it.detail) }
                 }
 

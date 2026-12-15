@@ -37,12 +37,14 @@ Stated first because it is the point of the whole design:
 * **OkHttp** and **Okio** — Copyright (c) Square, Inc.
 * **Apache Commons Compress** — Copyright (c) The Apache Software Foundation
 * **ZXing** ("Zebra Crossing") — Copyright (c) ZXing authors
+* **ARM astc-encoder** (`libtexopt.so`) — Copyright (c) 2011-2025 Arm Limited
 
 A copy of the Apache License 2.0 is at
 <https://www.apache.org/licenses/LICENSE-2.0>.
 
 ### MIT License
 
+* **bcdec** (`libtexopt.so`) — Copyright (c) 2022 Sergii "iOrange" Kudlai (MIT / Public Domain)
 * **.NET** — Copyright (c) .NET Foundation and Contributors. The Mono build of
   the .NET runtime for `android-arm64`, from
   `Microsoft.NETCore.App.Runtime.Mono.android-arm64`: the native libraries in

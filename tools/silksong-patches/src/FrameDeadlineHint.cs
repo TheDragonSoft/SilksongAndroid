@@ -28,17 +28,25 @@ public class FrameDeadlineHint : MonoBehaviour
     const string Tag = "[FrameDeadline] ";
     const long RenderTailNs = 1_500_000;
 
+    /// True once real CPU+GPU work durations are actively flowing to Android ADPF,
+    /// so PerformanceTuner skips its coarser unscaledDeltaTime fallback bridge.
+    public static bool IsReportingAdpf { get; private set; }
+
     ProfilerRecorder _main, _gpu;
     IntPtr _class, _report;
     readonly jvalue[] _args = new jvalue[1];
+    bool _directPresent;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Bootstrap()
     {
-        if (!SilksongPatches.Settings.GetBool("direct_present", true)) return;
+        bool directPresent = SilksongPatches.Settings.GetBool("direct_present", false);
+        bool perfBoost = SilksongPatches.Settings.GetBool("perf_boost", true);
+        if (!directPresent && !perfBoost) return;
         var go = new GameObject("FrameDeadlineHint");
         DontDestroyOnLoad(go);
-        go.AddComponent<FrameDeadlineHint>();
+        var comp = go.AddComponent<FrameDeadlineHint>();
+        comp._directPresent = directPresent;
     }
 
     void Start()
@@ -53,11 +61,14 @@ public class FrameDeadlineHint : MonoBehaviour
                 enabled = false;
                 return;
             }
-            using (var cls = new AndroidJavaClass("dev.silksong.shell.FrameDeadline"))
+            string className = _directPresent ? "dev.silksong.shell.FrameDeadline" : "dev.silksong.shell.GameActivity";
+            string methodName = _directPresent ? "report" : "reportAdpfWorkDuration";
+            using (var cls = new AndroidJavaClass(className))
                 _class = AndroidJNI.NewGlobalRef(cls.GetRawClass());
-            _report = AndroidJNI.GetStaticMethodID(_class, "report", "(J)V");
-            if (_report == IntPtr.Zero) throw new MissingMethodException("FrameDeadline.report");
-            Debug.Log(Tag + "reporting frame work (gpu " + (_gpu.Valid ? "included" : "unavailable") + ")");
+            _report = AndroidJNI.GetStaticMethodID(_class, methodName, "(J)V");
+            if (_report == IntPtr.Zero) throw new MissingMethodException(className + "." + methodName);
+            IsReportingAdpf = true;
+            Debug.Log(Tag + "reporting frame work via " + methodName + " (gpu " + (_gpu.Valid ? "included" : "unavailable") + ")");
         }
         catch (Exception e)
         {

@@ -35,8 +35,10 @@ import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.Switch
+import android.widget.TextView
 
 class SettingsActivity : Activity() {
 
@@ -47,7 +49,10 @@ class SettingsActivity : Activity() {
     private lateinit var settings: SettingsStore
     private lateinit var swLocalSaveSync: Switch
     private lateinit var btnClearCache: Button
-    private val refreshSpinners = mutableListOf<() -> Unit>()
+    private lateinit var tvImpactVisuals: TextView
+    private lateinit var tvImpactFps: TextView
+    private val refreshControls = mutableListOf<() -> Unit>()
+    private var syncingUi = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,17 +60,38 @@ class SettingsActivity : Activity() {
         settings = SettingsStore(this)
         settings.importInGameOverrides(this)
 
-        fun bindSwitch(id: Int, initial: Boolean, logMsg: (Boolean) -> String, onToggle: (Boolean) -> Unit): Switch =
+        tvImpactVisuals = findViewById(R.id.tv_preset_impact_visuals)
+        tvImpactFps = findViewById(R.id.tv_preset_impact_fps)
+
+        fun bindSwitch(
+            id: Int,
+            getter: () -> Boolean,
+            logMsg: (Boolean) -> String,
+            marksCustom: Boolean = false,
+            onToggle: (Boolean) -> Unit,
+        ): Switch =
             findViewById<Switch>(id).apply {
-                isChecked = initial
+                isChecked = getter()
+                refreshControls += {
+                    val cur = getter()
+                    if (isChecked != cur) isChecked = cur
+                }
                 setOnCheckedChangeListener { _, checked ->
+                    if (syncingUi) return@setOnCheckedChangeListener
                     onToggle(checked)
                     LauncherLog.log(logMsg(checked))
+                    if (marksCustom) markCustomAndRefresh()
                 }
             }
 
         fun <T : Enum<T>> bindSpinner(
-            id: Int, arrayRes: Int, getter: () -> T, values: Array<T>, label: String, onPick: (T) -> Unit,
+            id: Int,
+            arrayRes: Int,
+            getter: () -> T,
+            values: Array<T>,
+            label: String,
+            marksCustom: Boolean = false,
+            onPick: (T) -> Unit,
         ) {
             val sp: Spinner = findViewById(id)
             sp.adapter = ArrayAdapter.createFromResource(
@@ -73,7 +99,7 @@ class SettingsActivity : Activity() {
             ).apply { setDropDownViewResource(R.layout.settings_spinner_dropdown_item) }
             var selected = getter()
             sp.setSelection(selected.ordinal, false)
-            refreshSpinners += {
+            refreshControls += {
                 val cur = getter()
                 if (cur != selected) {
                     selected = cur
@@ -82,24 +108,28 @@ class SettingsActivity : Activity() {
             }
             sp.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: AdapterView<*>, view: View?, position: Int, id: Long) {
+                    if (syncingUi) return
                     val picked = values[position]
                     if (picked == selected) return
                     selected = picked
                     onPick(picked)
                     LauncherLog.log("Settings: $label → ${picked.name.lowercase()}")
+                    if (marksCustom) markCustomAndRefresh()
                 }
                 override fun onNothingSelected(parent: AdapterView<*>) {}
             }
         }
 
-        bindSwitch(R.id.sw_auto_launch, settings.autoLaunch,
+        bindSwitch(R.id.sw_auto_launch, { settings.autoLaunch },
             { "Settings: launch game when the app opens → $it" }) { settings.autoLaunch = it }
 
-        bindSwitch(R.id.sw_auto_pull, settings.autoPull, { "Settings: auto-pull → $it" }) { settings.autoPull = it }
-        bindSwitch(R.id.sw_auto_push, settings.autoPush, { "Settings: auto-push → $it" }) { settings.autoPush = it }
-        swLocalSaveSync = bindSwitch(R.id.sw_local_save_sync,
-            settings.localSaveSync && DepotLocation.hasPermission(this),
-            { "Settings: external save folder sync → $it" }) { checked ->
+        bindSwitch(R.id.sw_auto_pull, { settings.autoPull }, { "Settings: auto-pull → $it" }) { settings.autoPull = it }
+        bindSwitch(R.id.sw_auto_push, { settings.autoPush }, { "Settings: auto-push → $it" }) { settings.autoPush = it }
+        swLocalSaveSync = bindSwitch(
+            R.id.sw_local_save_sync,
+            { settings.localSaveSync && DepotLocation.hasPermission(this) },
+            { "Settings: external save folder sync → $it" },
+        ) { checked ->
             if (!checked) {
                 settings.localSaveSync = false
             } else if (DepotLocation.hasPermission(this)) {
@@ -110,47 +140,81 @@ class SettingsActivity : Activity() {
                 requestPermissions(DepotLocation.PERMISSIONS, REQ_LOCAL_SAVE_SYNC)
             }
         }
-        bindSwitch(R.id.sw_skip_intro, settings.skipIntro,
+        bindSwitch(R.id.sw_skip_intro, { settings.skipIntro },
             { "Settings: skip intro → $it (takes effect on next game launch)" }) { settings.skipIntro = it }
-        val swShowTopHud = bindSwitch(R.id.sw_show_top_hud, settings.showTopHud,
+        val swShowTopHud = bindSwitch(R.id.sw_show_top_hud, { settings.showTopHud },
             { "Settings: show health HUD on top screen → $it (takes effect on next game launch)" }) { settings.showTopHud = it }
-        val swDualScreen = bindSwitch(R.id.sw_dual_screen, settings.dualScreen,
+        val swDualScreen = bindSwitch(R.id.sw_dual_screen, { settings.dualScreen },
             { "Settings: dual screen → $it (next game launch; requires DualScreen build)" }) {
             settings.dualScreen = it
             swShowTopHud.isEnabled = it
         }
         swShowTopHud.isEnabled = swDualScreen.isChecked
-        bindSwitch(R.id.sw_wide_aspect, settings.wideAspect,
+        bindSwitch(R.id.sw_wide_aspect, { settings.wideAspect },
             { "Settings: unlock aspect ratio → $it (takes effect on next game launch)" }) { settings.wideAspect = it }
-        bindSwitch(R.id.sw_direct_present, settings.directPresent,
-            { "Settings: direct present → $it (takes effect on next game launch)" }) { settings.directPresent = it }
-        bindSwitch(R.id.sw_perf_boost, settings.perfBoost,
-            { "Settings: 90 FPS booster → $it (next launch)" }) { settings.perfBoost = it }
-        bindSwitch(R.id.sw_crisp_textures, settings.crispTextures,
-            { "Settings: crisp 2D artwork → $it (next launch)" }) { settings.crispTextures = it }
 
-        bindSpinner(R.id.sp_perf_overlay, R.array.settings_perf_overlay_modes, { settings.perfOverlayMode },
-            SettingsStore.PerfOverlayMode.values(), "perf overlay") { settings.perfOverlayMode = it }
-        bindSpinner(R.id.sp_visual_mode, R.array.settings_visual_modes, { settings.visualMode },
-            SettingsStore.VisualMode.values(), "visual mode") { settings.visualMode = it }
-        bindSpinner(R.id.sp_world_scale, R.array.settings_world_scale_modes, { settings.worldScale },
-            SettingsStore.WorldScaleMode.values(), "world scale") { settings.worldScale = it }
-        bindSpinner(R.id.sp_shader_quality, R.array.settings_shader_quality_modes, { settings.shaderQuality },
-            SettingsStore.ShaderQualityMode.values(), "shader quality") { settings.shaderQuality = it }
+        // ── Simple Performance & Visuals (top-level) ───────────────────────
+        bindSpinner(
+            R.id.sp_graphics_preset,
+            R.array.settings_graphics_presets,
+            { settings.graphicsPreset },
+            SettingsStore.GraphicsPreset.values(),
+            "graphics preset",
+        ) { preset ->
+            settings.applyGraphicsPreset(preset)
+            syncAllControls()
+            updatePresetImpactCard()
+        }
         bindSpinner(R.id.sp_target_fps, R.array.settings_target_fps_modes, { settings.targetFps },
             SettingsStore.TargetFpsOption.values(), "target FPS") { settings.targetFps = it }
+        bindSpinner(R.id.sp_visual_mode, R.array.settings_visual_modes, { settings.visualMode },
+            SettingsStore.VisualMode.values(), "color theme") { settings.visualMode = it }
+        bindSpinner(R.id.sp_perf_overlay, R.array.settings_perf_overlay_modes, { settings.perfOverlayMode },
+            SettingsStore.PerfOverlayMode.values(), "FPS counter") { settings.perfOverlayMode = it }
+
+        // Collapsible Advanced Graphics drawer (collapsed by default to keep UI clean).
+        val btnAdvancedToggle: Button = findViewById(R.id.btn_toggle_advanced_graphics)
+        val advancedBox: LinearLayout = findViewById(R.id.advanced_graphics_container)
+        var advancedOpen = false
+        btnAdvancedToggle.setOnClickListener {
+            advancedOpen = !advancedOpen
+            advancedBox.visibility = if (advancedOpen) View.VISIBLE else View.GONE
+            btnAdvancedToggle.setText(
+                if (advancedOpen) R.string.settings_advanced_graphics_hide
+                else R.string.settings_advanced_graphics_show,
+            )
+        }
+
+        // ── Advanced graphics controls (tweak any knob → switches preset to Custom) ──
+        bindSwitch(R.id.sw_perf_boost, { settings.perfBoost },
+            { "Settings: 90 FPS booster → $it (next launch)" }, marksCustom = true) { settings.perfBoost = it }
+        bindSwitch(R.id.sw_crisp_textures, { settings.crispTextures },
+            { "Settings: crisp 2D artwork → $it (next launch)" }, marksCustom = true) { settings.crispTextures = it }
+        bindSwitch(R.id.sw_direct_present, { settings.directPresent },
+            { "Settings: direct present → $it (takes effect on next game launch)" }) { settings.directPresent = it }
+
+        bindSpinner(R.id.sp_world_scale, R.array.settings_world_scale_modes, { settings.worldScale },
+            SettingsStore.WorldScaleMode.values(), "world scale", marksCustom = true) { settings.worldScale = it }
+        bindSpinner(R.id.sp_graphics_tier, R.array.settings_graphics_tier_modes, { settings.graphicsTier },
+            SettingsStore.GraphicsTier.values(), "graphics tier", marksCustom = true) { settings.graphicsTier = it }
+        bindSpinner(R.id.sp_shader_quality, R.array.settings_shader_quality_modes, { settings.shaderQuality },
+            SettingsStore.ShaderQualityMode.values(), "shader quality", marksCustom = true) { settings.shaderQuality = it }
         bindSpinner(R.id.sp_resolution, R.array.settings_resolution_modes, { settings.renderResolution },
-            SettingsStore.ResolutionOption.values(), "render resolution") { settings.renderResolution = it }
+            SettingsStore.ResolutionOption.values(), "render resolution", marksCustom = true) { settings.renderResolution = it }
         bindSpinner(R.id.sp_blur_quality, R.array.settings_blur_modes, { settings.blurQuality },
-            SettingsStore.BlurQuality.values(), "blur quality") { settings.blurQuality = it }
+            SettingsStore.BlurQuality.values(), "blur quality", marksCustom = true) { settings.blurQuality = it }
         bindSpinner(R.id.sp_bloom_quality, R.array.settings_bloom_modes, { settings.bloomQuality },
-            SettingsStore.BloomQuality.values(), "bloom quality") { settings.bloomQuality = it }
+            SettingsStore.BloomQuality.values(), "bloom quality", marksCustom = true) { settings.bloomQuality = it }
         bindSpinner(R.id.sp_film_grain, R.array.settings_film_grain_modes, { settings.filmGrain },
-            SettingsStore.FilmGrainMode.values(), "film grain") { settings.filmGrain = it }
+            SettingsStore.FilmGrainMode.values(), "film grain", marksCustom = true) { settings.filmGrain = it }
         bindSpinner(R.id.sp_particle_density, R.array.settings_particle_modes, { settings.particleDensity },
-            SettingsStore.ParticleDensity.values(), "particle density") { settings.particleDensity = it }
+            SettingsStore.ParticleDensity.values(), "particle density", marksCustom = true) { settings.particleDensity = it }
+        bindSpinner(R.id.sp_texture_compression, R.array.settings_texture_compression_modes, { settings.textureCompression },
+            SettingsStore.TextureCompression.values(), "texture compression", marksCustom = true) { settings.textureCompression = it }
         bindSpinner(R.id.sp_porting_profile, R.array.settings_porting_profiles, { settings.portingProfile },
             SettingsStore.PortingProfile.values(), "porting profile") { settings.portingProfile = it }
+
+        updatePresetImpactCard()
 
         findViewById<Button>(R.id.btn_settings_back).setOnClickListener { finish() }
 
@@ -211,9 +275,65 @@ class SettingsActivity : Activity() {
         }, "clear-cache").start()
     }
 
+    private fun syncAllControls() {
+        syncingUi = true
+        try {
+            refreshControls.forEach { it() }
+        } finally {
+            syncingUi = false
+        }
+    }
+
+    private fun markCustomAndRefresh() {
+        if (settings.graphicsPreset != SettingsStore.GraphicsPreset.CUSTOM) {
+            settings.graphicsPreset = SettingsStore.GraphicsPreset.CUSTOM
+            syncAllControls()
+        }
+        updatePresetImpactCard()
+    }
+
+    private fun updatePresetImpactCard() {
+        when (settings.graphicsPreset) {
+            SettingsStore.GraphicsPreset.PERFORMANCE -> {
+                tvImpactVisuals.text = getString(R.string.preset_impact_performance_visuals)
+                tvImpactFps.text = getString(R.string.preset_impact_performance_fps)
+            }
+            SettingsStore.GraphicsPreset.BALANCED -> {
+                tvImpactVisuals.text = getString(R.string.preset_impact_balanced_visuals)
+                tvImpactFps.text = getString(R.string.preset_impact_balanced_fps)
+            }
+            SettingsStore.GraphicsPreset.QUALITY -> {
+                tvImpactVisuals.text = getString(R.string.preset_impact_quality_visuals)
+                tvImpactFps.text = getString(R.string.preset_impact_quality_fps)
+            }
+            SettingsStore.GraphicsPreset.ORIGINAL -> {
+                tvImpactVisuals.text = getString(R.string.preset_impact_original_visuals)
+                tvImpactFps.text = getString(R.string.preset_impact_original_fps)
+            }
+            SettingsStore.GraphicsPreset.CUSTOM -> {
+                val scaleLabel = if (settings.worldScale == SettingsStore.WorldScaleMode.DYNAMIC) "Auto 90" else "${settings.worldScale.key}%"
+                val astcLabel = when (settings.textureCompression) {
+                    SettingsStore.TextureCompression.PERFORMANCE -> "ASTC 6×6"
+                    SettingsStore.TextureCompression.BALANCED -> "ASTC 5×5"
+                    SettingsStore.TextureCompression.QUALITY -> "ASTC 4×4"
+                    SettingsStore.TextureCompression.OFF -> "Uncompressed"
+                }
+                tvImpactVisuals.text = "Visuals: World $scaleLabel · Blur ${settings.blurQuality.key} · Bloom ${settings.bloomQuality.key} · $astcLabel"
+                val fpsHint = if (settings.perfBoost && settings.textureCompression != SettingsStore.TextureCompression.OFF)
+                    "FPS: Custom tuned (90 FPS boost ON, hardware $astcLabel)"
+                else
+                    "FPS: Custom tuned (heavier GPU load without boost/ASTC)"
+                tvImpactFps.text = fpsHint
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
-        if (settings.importInGameOverrides(this)) refreshSpinners.forEach { it() }
+        if (settings.importInGameOverrides(this)) {
+            syncAllControls()
+            updatePresetImpactCard()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

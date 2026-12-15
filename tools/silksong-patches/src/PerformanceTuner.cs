@@ -38,9 +38,11 @@ public class PerformanceTuner : MonoBehaviour
 
     // Active settings (mutable live from the in-game Options → Video → Advanced menu).
     static bool _perfBoost;
+    static string _graphicsPreset;   // "balanced", "performance", "quality", "original", "custom"
     static string _shaderQuality;    // "mobile" (ShaderQualities.Low), "high"
+    static string _graphicsTier;     // "auto", "very_low", "low", "medium", "high"
     static string _worldScaleMode;   // "dynamic", "60", "65", "75", "85", "100"
-    static string _blurQuality;      // "full", "reduced", "off"
+    static string _blurQuality;      // "fast_bg", "reduced", "full", "off"
     static string _bloomQuality;     // "full", "fast", "off"
     static string _filmGrain;        // "default", "clean", "ultra_clean"
     static int _particleDensity;     // 100, 75, 50, 25
@@ -49,11 +51,17 @@ public class PerformanceTuner : MonoBehaviour
     static bool _perfLog;
     static int _targetFpsSetting;
 
+    public static event Action LiveOptionsChanged;
+
     // Baseline snapshots keyed by "<Id>:<Field>" so persistent DontDestroyOnLoad
     // components never compound across room transitions.
     static readonly Dictionary<string, object> _orig = new Dictionary<string, object>();
     static readonly Dictionary<string, object> _lastWritten = new Dictionary<string, object>();
     static bool _visualPresetApplied;
+    static bool _particlesScaled;
+    static bool _inEffectsCallback;
+    static Shader _batchableGrassShader;
+    static bool _batchableGrassLookedUp;
 
     internal const BindingFlags BF_INST = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
     internal const BindingFlags BF_STAT = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
@@ -64,28 +72,38 @@ public class PerformanceTuner : MonoBehaviour
     static bool _adpfBridgeFailed;
     int _adpfFrameCounter;
     float _adpfPeakDt;
+    bool _wasGameplay;
+    bool _isMenuScene = true;
 
-    // Smooth 3-step Dynamic World Scale (wide steps + strong hysteresis ->
-    // zero oscillation and zero room-transition black flashes!).
-    static readonly float[] DynamicScaleSteps = { 1.00f, 0.75f, 0.60f };
-    int _dynStepIdx = 1; // start gameplay at 75%; adapts smoothly to 60% if GPU-bound
+    // Smooth 5-step Dynamic World Scale: starts crisp at 90% (1728x1080 on Tab A9+)
+    // and quickly scales up to 100% native when headroom exists, or gently steps
+    // down on heavy scenes while keeping HUD/menus 100% native resolution.
+    static readonly float[] DynamicScaleSteps = { 1.00f, 0.90f, 0.80f, 0.72f, 0.65f };
+    int _dynStepIdx = 1; // start gameplay at 90%; steps up to 100% or down smoothly
     bool _dynInitializedGameplay;
-    float _dynEmaMs = 12.0f;
+    float _dynEmaMs = 11.0f;
     float _dynLastChangeTime;
     int _dynSampleCount;
     int _lastAppliedWorldW = -1;
     int _lastAppliedWorldH = -1;
 
+    static Type _tPlatform;
+    static Type _tPerfGate;
     static Type _tGameManager;
     static Type _tCameraRenderScaled;
     static Type _tDarknessCameraEffect;
     static Type _tLightBlurredBackground;
+    static Type _tLightBlur;
     static Type _tGrabPassBatcher;
     static Type _tBloomOptimized;
     static Type _tBlurManager;
     static Type _tBlurPlane;
     static Type _tCameraBlurPlane;
     static Type _tFastNoise;
+    static Type _tNewCameraNoise;
+    static Type _tUberPostprocess;
+    static Type _tGameCameraTextureDisplay;
+    static Type _tPlanarRealtimeReflection;
     static Type _tDebandEffect;
     static Type _tVignetteCA;
     static Type _tColorCurvesManager;
@@ -93,7 +111,9 @@ public class PerformanceTuner : MonoBehaviour
     static Type _tBrightnessEffect;
     static Type _tCameraShakeManager;
 
+    public static string GraphicsPreset => _graphicsPreset;
     public static string WorldScaleMode => _worldScaleMode;
+    public static string GraphicsTier => _graphicsTier;
     public static string VisualMode => _visualMode;
     public static string BlurQuality => _blurQuality;
     public static string BloomQuality => _bloomQuality;
@@ -105,9 +125,11 @@ public class PerformanceTuner : MonoBehaviour
         try
         {
             _perfBoost = SilksongPatches.Settings.GetBool("perf_boost", true);
+            _graphicsPreset = (SilksongPatches.Settings.GetString("graphics_preset", "balanced") ?? "balanced").ToLowerInvariant();
             _shaderQuality = (SilksongPatches.Settings.GetString("shader_quality", _perfBoost ? "mobile" : "high") ?? "mobile").ToLowerInvariant();
+            _graphicsTier = (SilksongPatches.Settings.GetString("graphics_tier", "auto") ?? "auto").ToLowerInvariant();
             _worldScaleMode = (SilksongPatches.Settings.GetString("world_scale", "dynamic") ?? "dynamic").ToLowerInvariant();
-            _blurQuality = (SilksongPatches.Settings.GetString("blur_quality", _perfBoost ? "reduced" : "full") ?? "reduced").ToLowerInvariant();
+            _blurQuality = (SilksongPatches.Settings.GetString("blur_quality", _perfBoost ? "fast_bg" : "full") ?? "fast_bg").ToLowerInvariant();
             _bloomQuality = (SilksongPatches.Settings.GetString("bloom_quality", "fast") ?? "fast").ToLowerInvariant();
             _filmGrain = (SilksongPatches.Settings.GetString("film_grain", "clean") ?? "clean").ToLowerInvariant();
             _particleDensity = Mathf.Clamp(SilksongPatches.Settings.GetInt("particle_density", 100), 10, 100);
@@ -127,7 +149,7 @@ public class PerformanceTuner : MonoBehaviour
             _instance = go.AddComponent<PerformanceTuner>();
             go.AddComponent<InGamePerfMenu>();
 
-            string cfg = $"boost={_perfBoost} shader={_shaderQuality} world_scale={_worldScaleMode} "
+            string cfg = $"boost={_perfBoost} tier={_graphicsTier} shader={_shaderQuality} world_scale={_worldScaleMode} "
                        + $"blur={_blurQuality} bloom={_bloomQuality} grain={_filmGrain} "
                        + $"particles={_particleDensity}% mode={_visualMode} crisp={_crispTextures}";
             Debug.Log("[PerformanceTuner] active: " + cfg);
@@ -160,11 +182,17 @@ public class PerformanceTuner : MonoBehaviour
                 string v = raw.Substring(idx + 1).Trim().ToLowerInvariant();
                 switch (k)
                 {
+                    case "graphics_preset": _graphicsPreset = v; break;
                     case "world_scale": _worldScaleMode = v; break;
+                    case "graphics_tier": _graphicsTier = v; break;
+                    case "shader_quality": _shaderQuality = v; break;
                     case "visual_mode": _visualMode = v; break;
                     case "blur_quality": _blurQuality = v; break;
                     case "bloom_quality": _bloomQuality = v; break;
                     case "film_grain": _filmGrain = v; break;
+                    case "particle_density":
+                        if (int.TryParse(v, out int pd)) _particleDensity = Mathf.Clamp(pd, 10, 100);
+                        break;
                     case "perf_overlay": po = (v == "true"); break;
                     case "perf_overlay_mode": pm = v; break;
                 }
@@ -188,8 +216,13 @@ public class PerformanceTuner : MonoBehaviour
 
         switch (key)
         {
+            case "graphics_preset":
+                ApplyLiveGraphicsPreset(value);
+                break;
+
             case "world_scale":
                 _worldScaleMode = value;
+                _graphicsPreset = "custom";
                 if (_instance != null)
                 {
                     _instance._dynInitializedGameplay = false;
@@ -199,24 +232,42 @@ public class PerformanceTuner : MonoBehaviour
                 }
                 break;
 
+            case "graphics_tier":
+                _graphicsTier = value;
+                _graphicsPreset = "custom";
+                if (_instance != null)
+                {
+                    TunePlatformGraphicsTier(true);
+                    TuneGameSettings();
+                    TuneBloom();
+                    TuneFilmGrainAndPostFx();
+                    TuneVisualMode();
+                    TuneUberPostprocess();
+                    TunePlanarReflections();
+                }
+                break;
+
             case "visual_mode":
                 _visualMode = value;
-                if (_instance != null) TuneVisualMode();
+                if (_instance != null) { TuneVisualMode(); TuneUberPostprocess(); }
                 break;
 
             case "blur_quality":
                 _blurQuality = value;
+                _graphicsPreset = "custom";
                 if (_instance != null) TuneBlur();
                 break;
 
             case "bloom_quality":
                 _bloomQuality = value;
-                if (_instance != null) { TuneBloom(); TuneVisualMode(); }
+                _graphicsPreset = "custom";
+                if (_instance != null) { TuneBloom(); TuneVisualMode(); TuneUberPostprocess(); }
                 break;
 
             case "film_grain":
                 _filmGrain = value;
-                if (_instance != null) { TuneGameSettings(); TuneFilmGrainAndPostFx(); }
+                _graphicsPreset = "custom";
+                if (_instance != null) { TuneGameSettings(); TuneFilmGrainAndPostFx(); TuneUberPostprocess(); }
                 break;
 
             case "perf_overlay":
@@ -225,7 +276,80 @@ public class PerformanceTuner : MonoBehaviour
         }
 
         WriteInGameOverridesFile();
+        try { LiveOptionsChanged?.Invoke(); } catch { }
         Debug.Log($"[PerformanceTuner] live option {key} -> {value}");
+    }
+
+    static void ApplyLiveGraphicsPreset(string preset)
+    {
+        _graphicsPreset = preset;
+        switch (preset)
+        {
+            case "performance":
+                _perfBoost = true;
+                _worldScaleMode = "dynamic";
+                _graphicsTier = "very_low";
+                _shaderQuality = "mobile";
+                _blurQuality = "fast_bg";
+                _bloomQuality = "off";
+                _filmGrain = "ultra_clean";
+                _particleDensity = 50;
+                break;
+
+            case "balanced":
+                _perfBoost = true;
+                _worldScaleMode = "dynamic";
+                _graphicsTier = "auto";
+                _shaderQuality = "mobile";
+                _blurQuality = "fast_bg";
+                _bloomQuality = "fast";
+                _filmGrain = "clean";
+                _particleDensity = 100;
+                break;
+
+            case "quality":
+                _perfBoost = true;
+                _worldScaleMode = "100";
+                _graphicsTier = "medium";
+                _shaderQuality = "mobile";
+                _blurQuality = "reduced";
+                _bloomQuality = "fast";
+                _filmGrain = "clean";
+                _particleDensity = 100;
+                break;
+
+            case "original":
+                _perfBoost = false;
+                _worldScaleMode = "100";
+                _graphicsTier = "high";
+                _shaderQuality = "high";
+                _blurQuality = "full";
+                _bloomQuality = "full";
+                _filmGrain = "default";
+                _particleDensity = 100;
+                break;
+
+            default:
+                return;
+        }
+
+        if (_instance != null)
+        {
+            _instance._dynInitializedGameplay = false;
+            _instance._lastAppliedWorldW = -1;
+            _instance._lastAppliedWorldH = -1;
+            TunePlatformGraphicsTier(true);
+            TuneGameSettings();
+            _instance.TuneWorldScale(SceneManager.GetActiveScene().name, true);
+            TuneCameraFlags();
+            TuneBlur();
+            TuneBloom();
+            TuneFilmGrainAndPostFx();
+            TuneParticles();
+            TuneVisualMode();
+            TuneUberPostprocess();
+            TunePlanarReflections();
+        }
     }
 
     static void WriteInGameOverridesFile()
@@ -237,11 +361,15 @@ public class PerformanceTuner : MonoBehaviour
             string dst = Path.Combine(dir, "in-game-overrides.txt");
             string po = PerfOverlay.GetLiveMode();
             string content =
+                $"graphics_preset={_graphicsPreset}\n" +
                 $"world_scale={_worldScaleMode}\n" +
+                $"graphics_tier={_graphicsTier}\n" +
+                $"shader_quality={_shaderQuality}\n" +
                 $"visual_mode={_visualMode}\n" +
                 $"blur_quality={_blurQuality}\n" +
                 $"bloom_quality={_bloomQuality}\n" +
                 $"film_grain={_filmGrain}\n" +
+                $"particle_density={_particleDensity}\n" +
                 $"perf_overlay={(po != "off").ToString().ToLowerInvariant()}\n" +
                 $"perf_overlay_mode={(po == "minimal" ? "minimal" : "detailed")}\n";
             File.WriteAllText(tmp, content);
@@ -262,12 +390,23 @@ public class PerformanceTuner : MonoBehaviour
             QualitySettings.billboardsFaceCameraPosition = false;
             QualitySettings.skinWeights = SkinWeights.TwoBones;
             QualitySettings.antiAliasing = 0;
+            QualitySettings.asyncUploadTimeSlice = Math.Max(QualitySettings.asyncUploadTimeSlice, 4);
+            QualitySettings.asyncUploadBufferSize = Math.Max(QualitySettings.asyncUploadBufferSize, 16);
+
+            // Eliminate expensive managed stack-trace captures on Debug.Log / Debug.LogWarning.
+            try
+            {
+                Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+                Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
+            }
+            catch { }
 
             try
             {
                 if (GarbageCollector.isIncremental)
                 {
-                    GarbageCollector.incrementalTimeSliceNanoseconds = 1_500_000UL;
+                    // 0.6 ms micro-slice keeps Boehm GC well inside the 11.1 ms 90 Hz frame budget.
+                    GarbageCollector.incrementalTimeSliceNanoseconds = 600_000UL;
                 }
             }
             catch (Exception ex)
@@ -275,6 +414,9 @@ public class PerformanceTuner : MonoBehaviour
                 Debug.LogWarning("[PerformanceTuner] incremental GC slice tune skipped: " + ex.Message);
             }
         }
+
+        int tier = ResolveEffectiveTierInt();
+        Shader.globalMaximumLOD = TierToShaderLod(tier);
 
         if (_shaderQuality == "mobile")
         {
@@ -284,6 +426,29 @@ public class PerformanceTuner : MonoBehaviour
         if (_crispTextures)
         {
             QualitySettings.globalTextureMipmapLimit = 0;
+        }
+    }
+
+    static int ResolveEffectiveTierInt()
+    {
+        switch (_graphicsTier)
+        {
+            case "very_low": return 0; // VeryLow (LOD 700)
+            case "low":      return 1; // Low / Switch handheld (LOD 800)
+            case "medium":   return 2; // Medium (LOD 900)
+            case "high":     return 3; // High / Desktop (LOD 1000)
+            default:         return _perfBoost ? 1 : 3; // Auto -> Switch Low when 90 FPS boost is on
+        }
+    }
+
+    static int TierToShaderLod(int tier)
+    {
+        switch (tier)
+        {
+            case 0:  return 700;
+            case 1:  return 800;
+            case 2:  return 900;
+            default: return 1000;
         }
     }
 
@@ -303,8 +468,26 @@ public class PerformanceTuner : MonoBehaviour
     {
         float dt = Time.unscaledDeltaTime;
 
-        // 1) ADPF PerformanceHintManager heartbeat (~6 Hz).
-        if (_perfBoost && !_adpfBridgeFailed)
+        // 0) Pause-transition incremental GC drain: spend 5 ms cleaning the heap when
+        //    the player pauses so active gameplay keeps its 0.5 ms micro-slice clean.
+        bool inGameplay = !_isMenuScene && Time.timeScale > 0.01f;
+        if (_perfBoost)
+        {
+            if (_wasGameplay && !inGameplay)
+            {
+                try
+                {
+                    if (GarbageCollector.isIncremental)
+                        GarbageCollector.CollectIncremental(5_000_000UL);
+                }
+                catch { }
+            }
+            _wasGameplay = inGameplay;
+        }
+
+        // 1) ADPF PerformanceHintManager fallback heartbeat (~6 Hz) ONLY when
+        //    FrameDeadlineHint is not already feeding real CPU+GPU frame durations.
+        if (_perfBoost && !_adpfBridgeFailed && !FrameDeadlineHint.IsReportingAdpf)
         {
             if (dt > _adpfPeakDt) _adpfPeakDt = dt;
             _adpfFrameCounter++;
@@ -334,7 +517,7 @@ public class PerformanceTuner : MonoBehaviour
             float ms = dt * 1000f;
             if (ms > 1f && ms < 80f)
             {
-                _dynEmaMs = _dynEmaMs * 0.92f + ms * 0.08f;
+                _dynEmaMs = _dynEmaMs * 0.90f + ms * 0.10f;
                 _dynSampleCount++;
                 if (_dynSampleCount >= 30)
                 {
@@ -347,17 +530,16 @@ public class PerformanceTuner : MonoBehaviour
 
     void UpdateDynamicWorldScale()
     {
-        string scene = SceneManager.GetActiveScene().name ?? "";
-        if (scene.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0) return;
+        if (_isMenuScene) return;
 
         float now = Time.unscaledTime;
         float targetFps = GetEffectiveTargetFps();
         float budgetMs = 1000f / targetFps;
 
-        // Wide hysteresis band (125% down / 70% up) with 1.5s down cooldown and
-        // 6.0s up cooldown eliminates oscillation and RT-reallocation stutters.
-        float highThresh = budgetMs * 1.25f;
-        float lowThresh = budgetMs * 0.70f;
+        // Tighter step-down (112%) to prevent dips below 90 FPS and faster step-up
+        // (78%, 3.5s cooldown) so rooms with headroom quickly reach crisp 100% native!
+        float highThresh = budgetMs * 1.12f;
+        float lowThresh = budgetMs * 0.78f;
 
         if (_dynEmaMs > highThresh && _dynStepIdx < DynamicScaleSteps.Length - 1 && (now - _dynLastChangeTime) >= 1.5f)
         {
@@ -365,7 +547,7 @@ public class PerformanceTuner : MonoBehaviour
             _dynLastChangeTime = now;
             ApplyWorldScaleFraction(DynamicScaleSteps[_dynStepIdx], "dynamic_down");
         }
-        else if (_dynEmaMs < lowThresh && _dynStepIdx > 0 && (now - _dynLastChangeTime) >= 6.0f)
+        else if (_dynEmaMs < lowThresh && _dynStepIdx > 0 && (now - _dynLastChangeTime) >= 3.5f)
         {
             _dynStepIdx--;
             _dynLastChangeTime = now;
@@ -388,7 +570,7 @@ public class PerformanceTuner : MonoBehaviour
             try
             {
                 if (GarbageCollector.isIncremental)
-                    GarbageCollector.CollectIncremental(2_000_000UL);
+                    GarbageCollector.CollectIncremental(5_000_000UL);
             }
             catch { }
         }
@@ -396,6 +578,7 @@ public class PerformanceTuner : MonoBehaviour
 
     void OnSceneLoaded(Scene s, LoadSceneMode mode)
     {
+        _isMenuScene = s.name != null && s.name.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0;
         StartCoroutine(ApplySceneTuningNextFrame(s.name));
     }
 
@@ -405,9 +588,12 @@ public class PerformanceTuner : MonoBehaviour
         try
         {
             ResolveTypesOnce();
+            WirePerfGateOnce();
             int touched = 0;
+            touched += TunePlatformGraphicsTier(false);
             touched += TuneGameSettings();
             touched += TuneWorldScale(sceneName, false);
+            touched += TuneCameraFlags();
             touched += TuneDarknessCamera();
             touched += TuneBlur();
             touched += TuneGrabPassBatcher();
@@ -415,6 +601,9 @@ public class PerformanceTuner : MonoBehaviour
             touched += TuneFilmGrainAndPostFx();
             touched += TuneParticles();
             touched += TuneVisualMode();
+            touched += TuneUberPostprocess();
+            touched += TunePlanarReflections();
+            touched += TuneGrassMaterials();
             if (_crispTextures) touched += TuneTextureSharpness();
 
             if (_perfLog)
@@ -433,22 +622,120 @@ public class PerformanceTuner : MonoBehaviour
     {
         if (_typesResolved) return;
         _typesResolved = true;
+        _tPlatform = FindType("Platform");
+        _tPerfGate = FindType("SilksongPerfGate");
         _tGameManager = FindType("GameManager");
         _tCameraRenderScaled = FindType("CameraRenderScaled");
         _tDarknessCameraEffect = FindType("DarknessCameraEffect");
         _tLightBlurredBackground = FindType("LightBlurredBackground");
+        _tLightBlur = FindType("LightBlur");
         _tGrabPassBatcher = FindType("GrabPassBatcher");
         _tBloomOptimized = FindType("BloomOptimized");
         _tBlurManager = FindType("BlurManager");
         _tBlurPlane = FindType("BlurPlane");
         _tCameraBlurPlane = FindType("CameraBlurPlane");
         _tFastNoise = FindType("UnityStandardAssets.ImageEffects.FastNoise");
+        _tNewCameraNoise = FindType("NewCameraNoise");
+        _tUberPostprocess = FindType("UberPostprocess");
+        _tGameCameraTextureDisplay = FindType("GameCameraTextureDisplay");
+        _tPlanarRealtimeReflection = FindType("PlanarRealtimeReflection");
         _tDebandEffect = FindType("DebandEffect");
         _tVignetteCA = FindType("UnityStandardAssets.ImageEffects.VignetteAndChromaticAberration");
         _tColorCurvesManager = FindType("ColorCurvesManager");
         _tColorCorrectionCurves = FindType("UnityStandardAssets.ImageEffects.ColorCorrectionCurves");
         _tBrightnessEffect = FindType("BrightnessEffect");
         _tCameraShakeManager = FindType("CameraShakeManager");
+    }
+
+    static bool _perfGateWired;
+    static void WirePerfGateOnce()
+    {
+        if (_perfGateWired || _tPerfGate == null) return;
+        _perfGateWired = true;
+        try
+        {
+            var fCb = _tPerfGate.GetField("OnEffectsApplied", BF_STAT);
+            if (fCb != null && fCb.FieldType == typeof(Action))
+                fCb.SetValue(null, (Action)OnGameEffectsApplied);
+            UpdatePerfGateBlurDiv();
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[PerformanceTuner] PerfGate wire skipped: " + ex.Message);
+        }
+    }
+
+    static void UpdatePerfGateBlurDiv()
+    {
+        if (_tPerfGate == null) return;
+        try
+        {
+            var fDiv = _tPerfGate.GetField("BlurDownsampleDiv", BF_STAT);
+            if (fDiv != null && fDiv.FieldType == typeof(int))
+            {
+                int div = (_blurQuality == "fast_bg" || _blurQuality == "reduced") ? 4 : 1;
+                fDiv.SetValue(null, div);
+            }
+        }
+        catch { }
+    }
+
+    static void OnGameEffectsApplied()
+    {
+        if (_inEffectsCallback) return;
+        _inEffectsCallback = true;
+        try
+        {
+            TuneBloom();
+            TuneFilmGrainAndPostFx();
+            TuneVisualMode();
+            TuneUberPostprocess();
+            TuneCameraFlags();
+        }
+        catch { }
+        finally
+        {
+            _inEffectsCallback = false;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // 0. Team Cherry's Built-In Switch/Handheld Platform.GraphicsTiers
+    // -------------------------------------------------------------------------
+    static int TunePlatformGraphicsTier(bool force)
+    {
+        int wantTier = ResolveEffectiveTierInt();
+        Shader.globalMaximumLOD = TierToShaderLod(wantTier);
+
+        if (_tPlatform == null) return 0;
+        try
+        {
+            var pCur = _tPlatform.GetProperty("Current", BF_STAT);
+            object platform = pCur != null ? pCur.GetValue(null) : null;
+            if (platform == null) return 0;
+
+            var pTier = _tPlatform.GetProperty("GraphicsTier", BF_INST);
+            int curTier = pTier != null ? Convert.ToInt32(pTier.GetValue(platform)) : -1;
+            if (!force && curTier == wantTier) return 0;
+
+            var mChange = _tPlatform.GetMethod("ChangeGraphicsTier", BF_INST);
+            if (mChange != null)
+            {
+                var parms = mChange.GetParameters();
+                if (parms.Length == 2)
+                {
+                    object enumVal = Enum.ToObject(parms[0].ParameterType, wantTier);
+                    mChange.Invoke(platform, new object[] { enumVal, true });
+                    Debug.Log($"[PerformanceTuner] Platform.GraphicsTier {curTier} -> {wantTier} (ShaderLOD={Shader.globalMaximumLOD})");
+                    return 1;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning("[PerformanceTuner] ChangeGraphicsTier skipped: " + ex.Message);
+        }
+        return 0;
     }
 
     internal static Type FindType(string fullName)
@@ -492,7 +779,35 @@ public class PerformanceTuner : MonoBehaviour
         bool origNoise = GetOrig(gs, "cameraNoise", ReadField(gs, "cameraNoise", true));
         SetField(gs, "dithering", _filmGrain == "ultra_clean" ? 0 : origDith);
         SetField(gs, "cameraNoise", _filmGrain == "default" ? origNoise : false);
+
+        // Engage Silksong's native ReduceParticleEffects system when particle density is
+        // reduced or on Switch Low / VeryLow graphics tier.
+        int origParticleLvl = GetOrig(gs, "particleEffectsLevel", ReadField(gs, "particleEffectsLevel", 1));
+        int wantParticleLvl = (_particleDensity < 100 || ResolveEffectiveTierInt() <= 1) ? 0 : origParticleLvl;
+        int curParticleLvl = ReadField(gs, "particleEffectsLevel", origParticleLvl);
+        if (curParticleLvl != wantParticleLvl)
+        {
+            SetField(gs, "particleEffectsLevel", wantParticleLvl);
+            var mRefresh = _tGameManager.GetMethod("RefreshParticleSystems", BF_INST);
+            if (mRefresh != null) try { mRefresh.Invoke(gm, null); } catch { }
+            n++;
+        }
         return n + 1;
+    }
+
+    // Strip hidden MSAA / HDR / native dynamic-res flags across all cameras (e.g. HudCamera MSAA).
+    static int TuneCameraFlags()
+    {
+        if (!_perfBoost) return 0;
+        int n = 0;
+        foreach (var c in UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (c == null) continue;
+            if (c.allowMSAA) { c.allowMSAA = false; n++; }
+            if (c.allowHDR) { c.allowHDR = false; n++; }
+            if (c.allowDynamicResolution) { c.allowDynamicResolution = false; n++; }
+        }
+        return n;
     }
 
     // -------------------------------------------------------------------------
@@ -658,15 +973,24 @@ public class PerformanceTuner : MonoBehaviour
 
     // -------------------------------------------------------------------------
     // 4. Smart Blur Pipeline (Idempotent & Live-Reversible!)
+    //    CRITICAL: "fast_bg" keeps LightBlurredBackground ENABLED at 180p while
+    //    disabling its LightBlur post-effect (0 blur passes, 45x fewer parallax
+    //    pixels, hardware bilinear depth blur, and main camera farClipPlane stays
+    //    clipped so distant parallax is NEVER redrawn at full native resolution!).
     // -------------------------------------------------------------------------
     static int TuneBlur()
     {
         int n = 0;
-        bool disableAll = (_blurQuality == "off"), reduced = (_blurQuality == "reduced");
+        bool disableAll = (_blurQuality == "off");
+        bool fastBg = (_blurQuality == "fast_bg");
+        bool reduced = (_blurQuality == "reduced");
+        UpdatePerfGateBlurDiv();
 
         if (_tLightBlurredBackground != null)
         {
             var mAspect = _tLightBlurredBackground.GetMethod("OnCameraAspectChanged", BF_INST);
+            var fLightBlur = _tLightBlurredBackground.GetField("lightBlur", BF_INST);
+            var fBgCam = _tLightBlurredBackground.GetField("backgroundCamera", BF_INST);
             foreach (MonoBehaviour mb in FindSceneObjects(_tLightBlurredBackground))
             {
                 if (mb == null) continue;
@@ -675,8 +999,9 @@ public class PerformanceTuner : MonoBehaviour
                 int origPasses = GetOrig(mb, "passGroupCount", ReadField(mb, "passGroupCount", 2));
                 if (disableAll) { if (mb.enabled) { SetEnabled(mb, false); n++; } continue; }
 
-                int wantH = reduced ? Mathf.Min(origH > 0 ? origH : 240, 240) : (origH > 0 ? origH : 540);
-                int wantPasses = reduced ? 1 : Mathf.Max(1, origPasses);
+                int wantH = fastBg ? 180
+                    : (reduced ? Mathf.Min(origH > 0 ? origH : 240, 240) : (origH > 0 ? origH : 540));
+                int wantPasses = (fastBg || reduced) ? 1 : Mathf.Max(1, origPasses);
                 SetProp(mb, "PassGroupCount", wantPasses);
                 SetField(mb, "passGroupCount", wantPasses);
                 if (!mb.enabled) SetEnabled(mb, true);
@@ -686,6 +1011,19 @@ public class PerformanceTuner : MonoBehaviour
                     SetField(mb, "renderTextureHeight", wantH);
                     if (mAspect != null && Screen.height > 0)
                         try { mAspect.Invoke(mb, new object[] { (float)Screen.width / Screen.height }); } catch { }
+                }
+
+                // Disable LightBlur in fast_bg mode for zero-pass bilinear low-res background!
+                Behaviour lb = fLightBlur != null ? fLightBlur.GetValue(mb) as Behaviour : null;
+                if (lb == null && fBgCam != null && _tLightBlur != null)
+                {
+                    var bgCam = fBgCam.GetValue(mb) as Camera;
+                    if (bgCam != null) lb = bgCam.GetComponent(_tLightBlur) as Behaviour;
+                }
+                if (lb != null)
+                {
+                    bool wantLb = !fastBg;
+                    if (lb.enabled != wantLb) lb.enabled = wantLb;
                 }
                 n++;
             }
@@ -701,7 +1039,7 @@ public class PerformanceTuner : MonoBehaviour
                 SetEnabled(mb, !disableAll && origEn);
                 if (!disableAll && !float.IsNaN(origSp))
                 {
-                    float v = reduced ? origSp * 0.5f : origSp;
+                    float v = (fastBg || reduced) ? origSp * 0.5f : origSp;
                     SetField(mb, "Spacing", v);
                     SetProp(mb, "Spacing", v);
                     _lastWritten[Key(mb, "Spacing")] = v;
@@ -734,7 +1072,11 @@ public class PerformanceTuner : MonoBehaviour
                 bool origEn = GetOrig(mb, "__enabled", mb.enabled);
                 int origBase = GetOrig(mb, "baseHeight", ReadField(mb, "baseHeight", 540));
                 SetEnabled(mb, !disableAll && origEn);
-                if (!disableAll) SetField(mb, "baseHeight", reduced ? Mathf.Min(origBase > 0 ? origBase : 240, 240) : origBase);
+                if (!disableAll)
+                {
+                    int wantBase = fastBg ? 180 : (reduced ? Mathf.Min(origBase > 0 ? origBase : 240, 240) : origBase);
+                    SetField(mb, "baseHeight", wantBase);
+                }
                 n++;
             }
         }
@@ -798,6 +1140,13 @@ public class PerformanceTuner : MonoBehaviour
             foreach (MonoBehaviour mb in FindSceneObjects(_tFastNoise))
                 if (mb != null) { SetEnabled(mb, !clean && GetOrig(mb, "__enabled", mb.enabled)); n++; }
 
+        if (_tNewCameraNoise != null)
+            foreach (MonoBehaviour mb in FindSceneObjects(_tNewCameraNoise))
+                if (mb != null) { SetEnabled(mb, !clean && GetOrig(mb, "__enabled", mb.enabled)); n++; }
+
+        if (clean || ultra)
+            Shader.DisableKeyword("DITHERING_NOISE");
+
         if (_tDebandEffect != null)
             foreach (MonoBehaviour mb in FindSceneObjects(_tDebandEffect))
                 if (mb != null) { SetEnabled(mb, !ultra && GetOrig(mb, "__enabled", mb.enabled)); n++; }
@@ -815,9 +1164,107 @@ public class PerformanceTuner : MonoBehaviour
         return n;
     }
 
+    // Bypass UberPostprocess full-screen Blit + per-frame GetComponents when none of
+    // its modules (NewCameraNoise, non-neutral BrightnessEffect, GameCameraTextureDisplay)
+    // are active; re-enables automatically if user switches to a visual preset or enables grain.
+    static int TuneUberPostprocess()
+    {
+        if (!_perfBoost || _tUberPostprocess == null) return 0;
+
+        bool needUber = false;
+        if (_tGameCameraTextureDisplay != null)
+        {
+            var fInst = _tGameCameraTextureDisplay.GetField("Instance", BF_STAT);
+            if (fInst != null && fInst.GetValue(null) as UnityEngine.Object != null)
+                needUber = true;
+        }
+        if (!needUber && _tNewCameraNoise != null)
+        {
+            foreach (MonoBehaviour mb in FindSceneObjects(_tNewCameraNoise))
+                if (mb != null && mb.enabled) { needUber = true; break; }
+        }
+        if (!needUber && _tBrightnessEffect != null)
+        {
+            foreach (MonoBehaviour mb in FindSceneObjects(_tBrightnessEffect))
+            {
+                if (mb == null || !mb.enabled) continue;
+                float bri = ReadField(mb, "_Brightness", 1f);
+                float con = ReadField(mb, "_Contrast", 1f);
+                if (Mathf.Abs(bri - 1f) > 0.005f || Mathf.Abs(con - 1f) > 0.005f)
+                { needUber = true; break; }
+            }
+        }
+
+        int n = 0;
+        foreach (MonoBehaviour mb in FindSceneObjects(_tUberPostprocess))
+        {
+            if (mb == null) continue;
+            bool origEn = GetOrig(mb, "__enabled", mb.enabled);
+            bool want = needUber && origEn;
+            if (mb.enabled != want) { SetEnabled(mb, want); n++; }
+        }
+        return n;
+    }
+
+    // Lower PlanarRealtimeReflection resolution (cuts secondary scene-render fillrate 4x-16x),
+    // or disable entirely on VeryLow tier.
+    static int TunePlanarReflections()
+    {
+        if (!_perfBoost || _tPlanarRealtimeReflection == null) return 0;
+        int tier = ResolveEffectiveTierInt();
+        int n = 0;
+        foreach (MonoBehaviour mb in FindSceneObjects(_tPlanarRealtimeReflection))
+        {
+            if (mb == null) continue;
+            bool origEn = GetOrig(mb, "__enabled", mb.enabled);
+            int origRes = GetOrig(mb, "m_TextureResolution", ReadField(mb, "m_TextureResolution", 512));
+            if (tier == 0)
+            {
+                if (mb.enabled) { SetEnabled(mb, false); n++; }
+            }
+            else
+            {
+                if (mb.enabled != origEn) SetEnabled(mb, origEn);
+                int wantRes = tier <= 1 ? Mathf.Min(origRes, 256) : origRes;
+                if (ReadField(mb, "m_TextureResolution", origRes) != wantRes)
+                {
+                    SetField(mb, "m_TextureResolution", wantRes);
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    // Swap unbatched "Hollow Knight/Grass-Diffuse" (DisableBatching=true) onto Team Cherry's
+    // own "Hollow Knight/Grass-Diffuse-Batchable" shader already shipped in shaders_assets_all.
+    static int TuneGrassMaterials()
+    {
+        if (!_perfBoost) return 0;
+        if (!_batchableGrassLookedUp)
+        {
+            _batchableGrassLookedUp = true;
+            _batchableGrassShader = Shader.Find("Hollow Knight/Grass-Diffuse-Batchable");
+        }
+        if (_batchableGrassShader == null) return 0;
+
+        int n = 0;
+        foreach (var sr in UnityEngine.Object.FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (sr == null) continue;
+            var mat = sr.sharedMaterial;
+            if (mat != null && mat.shader != null && mat.shader.name == "Hollow Knight/Grass-Diffuse")
+            {
+                mat.shader = _batchableGrassShader;
+                n++;
+            }
+        }
+        return n;
+    }
+
     static int TuneParticles()
     {
-        if (_particleDensity >= 100) return 0;
+        if (_particleDensity >= 100 && !_particlesScaled) return 0;
         int n = 0;
         float factor = _particleDensity / 100f;
         foreach (var ps in UnityEngine.Object.FindObjectsByType<ParticleSystem>(FindObjectsInactive.Include, FindObjectsSortMode.None))
@@ -825,14 +1272,24 @@ public class PerformanceTuner : MonoBehaviour
             if (ps == null) continue;
             var main = ps.main;
             int origMax = GetOrig(ps, "__maxParticles", main.maxParticles);
-            int scaledMax = Mathf.Max(2, Mathf.RoundToInt(origMax * factor));
+            int scaledMax = _particleDensity >= 100 ? origMax : Mathf.Max(2, Mathf.RoundToInt(origMax * factor));
             if (scaledMax != main.maxParticles)
             {
                 main.maxParticles = scaledMax;
                 _lastWritten[Key(ps, "__maxParticles")] = scaledMax;
                 n++;
             }
+            var em = ps.emission;
+            float origRate = GetOrig(ps, "__rateMult", em.rateOverTimeMultiplier);
+            float scaledRate = _particleDensity >= 100 ? origRate : origRate * factor;
+            if (Mathf.Abs(scaledRate - em.rateOverTimeMultiplier) > 0.01f)
+            {
+                em.rateOverTimeMultiplier = scaledRate;
+                _lastWritten[Key(ps, "__rateMult")] = scaledRate;
+                n++;
+            }
         }
+        _particlesScaled = (_particleDensity < 100);
         return n;
     }
 
@@ -1171,39 +1628,27 @@ public class InGamePerfMenu : MonoBehaviour
             var specs = new RowSpec[]
             {
                 new RowSpec {
-                    Key = "world_scale", Title = "WORLD SCALE",
-                    Values = new[] { "dynamic", "60", "65", "75", "85", "100" },
-                    Labels = new[] { "DYNAMIC 90", "60% SMOOTH", "65%", "75%", "85%", "100% NATIVE" },
-                    Getter = () => PerformanceTuner.WorldScaleMode,
+                    Key = "graphics_preset", Title = "GRAPHICS",
+                    Values = new[] { "balanced", "performance", "quality", "original", "custom" },
+                    Labels = new[] { "BALANCED (90 FPS)", "PERFORMANCE (MAX)", "QUALITY (SHARP)", "ORIGINAL (PC)", "CUSTOM" },
+                    Getter = () => PerformanceTuner.GraphicsPreset,
                 },
                 new RowSpec {
-                    Key = "visual_mode", Title = "VISUAL PRESET",
+                    Key = "world_scale", Title = "RESOLUTION",
+                    Values = new[] { "dynamic", "65", "75", "85", "100" },
+                    Labels = new[] { "AUTO 90 FPS", "65% FAST", "75%", "85% SHARP", "100% NATIVE" },
+                    Getter = () => PerformanceTuner.WorldScaleMode == "60" ? "65" : PerformanceTuner.WorldScaleMode,
+                },
+                new RowSpec {
+                    Key = "visual_mode", Title = "COLOR THEME",
                     Values = new[] { "classic", "vibrant", "boss_clarity", "noir", "golden" },
                     Labels = new[] { "CLASSIC", "VIBRANT", "BOSS CLARITY", "SILK & INK", "GOLDEN" },
                     Getter = () => PerformanceTuner.VisualMode,
                 },
                 new RowSpec {
-                    Key = "blur_quality", Title = "DEPTH BLUR",
-                    Values = new[] { "reduced", "full", "off" },
-                    Labels = new[] { "REDUCED 240P", "FULL", "OFF" },
-                    Getter = () => PerformanceTuner.BlurQuality,
-                },
-                new RowSpec {
-                    Key = "bloom_quality", Title = "BLOOM & GLOW",
-                    Values = new[] { "fast", "full", "off" },
-                    Labels = new[] { "FAST", "FULL", "OFF" },
-                    Getter = () => PerformanceTuner.BloomQuality,
-                },
-                new RowSpec {
-                    Key = "film_grain", Title = "IMAGE GRAIN",
-                    Values = new[] { "clean", "default", "ultra_clean" },
-                    Labels = new[] { "CLEAN", "DEFAULT", "ULTRA CLEAN" },
-                    Getter = () => PerformanceTuner.FilmGrain,
-                },
-                new RowSpec {
-                    Key = "perf_overlay", Title = "FPS OVERLAY",
+                    Key = "perf_overlay", Title = "FPS COUNTER",
                     Values = new[] { "off", "minimal", "detailed" },
-                    Labels = new[] { "OFF", "MINIMAL", "DETAILED" },
+                    Labels = new[] { "OFF", "FPS ONLY", "DETAILED" },
                     Getter = () => PerfOverlay.GetLiveMode(),
                 },
             };
@@ -1388,7 +1833,18 @@ public class LivePerfOptionWatcher : MonoBehaviour
 
     void OnEnable()
     {
+        PerformanceTuner.LiveOptionsChanged += SyncFromLiveState;
         SyncFromLiveState();
+    }
+
+    void OnDisable()
+    {
+        PerformanceTuner.LiveOptionsChanged -= SyncFromLiveState;
+    }
+
+    void OnDestroy()
+    {
+        PerformanceTuner.LiveOptionsChanged -= SyncFromLiveState;
     }
 
     void SyncFromLiveState()

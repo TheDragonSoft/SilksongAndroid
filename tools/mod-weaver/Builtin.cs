@@ -63,6 +63,14 @@ internal static class Builtin
     public const string CeilingField = "Ceiling";
     public const string CeilingMethod = "GetCeiling";
 
+    /// Performance gate injected into Assembly-CSharp alongside SilksongAspectGate.
+    /// Reached via reflection by PerformanceTuner.cs at runtime.
+    public const string PerfGateType = "SilksongPerfGate";
+    public const string BlurDivField = "BlurDownsampleDiv";
+    public const string ScaleBlurMethod = "ScaleBlurDim";
+    public const string EffectsAppliedField = "OnEffectsApplied";
+    public const string NotifyEffectsMethod = "NotifyEffectsApplied";
+
     /// What the game asks for, and what it means.
     ///
     /// The pair is the anchor rather than either number alone: 1.6f appears
@@ -90,7 +98,7 @@ internal static class Builtin
         var path = Path.Combine(assemblies, "Assembly-CSharp.dll");
         if (!File.Exists(path))
         {
-            notes.Add("aspect floor: no Assembly-CSharp.dll in the staged set; skipped");
+            notes.Add("builtin: no Assembly-CSharp.dll in the staged set; skipped");
             return notes;
         }
 
@@ -107,19 +115,36 @@ internal static class Builtin
         }
         catch (Exception e)
         {
-            notes.Add($"aspect floor: cannot read Assembly-CSharp.dll ({e.GetType().Name}); skipped");
+            notes.Add($"builtin: cannot read Assembly-CSharp.dll ({e.GetType().Name}); skipped");
             return notes;
         }
 
-        bool changed;
+        bool changed = false;
         try
         {
-            changed = WeaveAspectFloor(assembly, notes);
+            changed |= WeaveAspectFloor(assembly, notes);
         }
         catch (Exception e)
         {
             notes.Add($"aspect floor: not applied ({e.GetType().Name}: {e.Message})");
-            return notes;
+        }
+
+        try
+        {
+            changed |= WeaveBlurDownsample(assembly, notes);
+        }
+        catch (Exception e)
+        {
+            notes.Add($"blur downsample: not applied ({e.GetType().Name}: {e.Message})");
+        }
+
+        try
+        {
+            changed |= WeaveApplyEffectsHook(assembly, notes);
+        }
+        catch (Exception e)
+        {
+            notes.Add($"effects hook: not applied ({e.GetType().Name}: {e.Message})");
         }
 
         if (!changed) return notes;
@@ -127,11 +152,11 @@ internal static class Builtin
         try
         {
             assembly.Write(path);
-            notes.Add("aspect floor: Assembly-CSharp.dll rewritten");
+            notes.Add("builtin: Assembly-CSharp.dll rewritten");
         }
         catch (Exception e)
         {
-            notes.Add($"aspect floor: could not write Assembly-CSharp.dll ({e.GetType().Name}: {e.Message})");
+            notes.Add($"builtin: could not write Assembly-CSharp.dll ({e.GetType().Name}: {e.Message})");
         }
         return notes;
     }
@@ -279,5 +304,243 @@ internal static class Builtin
         il.Append(il.Create(OpCodes.Ret));
 
         type.Methods.Add(getter);
+    }
+
+    /// <summary>
+    /// Weaves <c>SilksongPerfGate.ScaleBlurDim</c> around the width and height
+    /// arguments passed to <c>RenderTexture.GetTemporary(int, int)</c> inside
+    /// <c>CameraBlurPlane.OnRenderImage</c>, allowing runtime quarter-res
+    /// downsampling of its temporary blur target without touching shaders.
+    /// </summary>
+    static bool WeaveBlurDownsample(AssemblyDefinition assembly, List<string> notes)
+    {
+        var module = assembly.MainModule;
+        var type = module.GetType("CameraBlurPlane");
+        if (type is null)
+        {
+            notes.Add("blur downsample: no CameraBlurPlane in this build; skipped");
+            return false;
+        }
+
+        var method = type.Methods.FirstOrDefault(m => m.Name == "OnRenderImage" && m.HasBody);
+        if (method is null)
+        {
+            notes.Add("blur downsample: CameraBlurPlane.OnRenderImage not found; skipped");
+            return false;
+        }
+
+        var il = method.Body.Instructions;
+        if (il.Any(ins => ins.OpCode == OpCodes.Call
+                       && ins.Operand is MethodReference mr
+                       && mr.DeclaringType?.Name == PerfGateType
+                       && mr.Name == ScaleBlurMethod))
+        {
+            notes.Add("blur downsample: already woven; nothing to do");
+            return false;
+        }
+
+        // Exact 5-instruction anchor:
+        //   ldarg.1
+        //   callvirt Int32 Texture::get_width()
+        //   ldarg.1
+        //   callvirt Int32 Texture::get_height()
+        //   call RenderTexture RenderTexture::GetTemporary(Int32, Int32)
+        Instruction? widthCall = null;
+        Instruction? heightCall = null;
+        for (var i = 0; i + 4 < il.Count; i++)
+        {
+            if (il[i].OpCode != OpCodes.Ldarg_1) continue;
+            if (il[i + 1].Operand is not MethodReference wRef || wRef.Name != "get_width") continue;
+            if (il[i + 2].OpCode != OpCodes.Ldarg_1) continue;
+            if (il[i + 3].Operand is not MethodReference hRef || hRef.Name != "get_height") continue;
+            if (il[i + 4].Operand is not MethodReference gtRef
+                || gtRef.Name != "GetTemporary"
+                || gtRef.Parameters.Count != 2) continue;
+
+            widthCall = il[i + 1];
+            heightCall = il[i + 3];
+            break;
+        }
+
+        if (widthCall is null || heightCall is null)
+        {
+            notes.Add("blur downsample: GetTemporary(width, height) anchor not found in CameraBlurPlane.OnRenderImage; skipped");
+            return false;
+        }
+
+        var perfGate = EnsurePerfGate(module);
+        var scaler = perfGate.Methods.First(m => m.Name == ScaleBlurMethod);
+        var processor = method.Body.GetILProcessor();
+        processor.InsertAfter(widthCall, processor.Create(OpCodes.Call, scaler));
+        processor.InsertAfter(heightCall, processor.Create(OpCodes.Call, scaler));
+
+        notes.Add($"blur downsample: CameraBlurPlane.OnRenderImage now scales temp RT via {PerfGateType}.{ScaleBlurMethod}");
+        return true;
+    }
+
+    /// <summary>
+    /// Appends a call to <c>SilksongPerfGate.NotifyEffectsApplied()</c> at every
+    /// exit of <c>CameraController.ApplyEffectConfiguration()</c>, so runtime
+    /// overrides re-apply on the exact same frame a room or tier changes.
+    /// </summary>
+    static bool WeaveApplyEffectsHook(AssemblyDefinition assembly, List<string> notes)
+    {
+        var module = assembly.MainModule;
+        var type = module.GetType("CameraController");
+        if (type is null)
+        {
+            notes.Add("effects hook: no CameraController in this build; skipped");
+            return false;
+        }
+
+        var method = type.Methods.FirstOrDefault(m =>
+            m.Name == "ApplyEffectConfiguration"
+            && m.Parameters.Count == 0
+            && m.ReturnType.FullName == module.TypeSystem.Void.FullName
+            && m.HasBody);
+        if (method is null)
+        {
+            notes.Add("effects hook: CameraController.ApplyEffectConfiguration() not found; skipped");
+            return false;
+        }
+
+        var il = method.Body.Instructions;
+        if (il.Any(ins => ins.OpCode == OpCodes.Call
+                       && ins.Operand is MethodReference mr
+                       && mr.DeclaringType?.Name == PerfGateType
+                       && mr.Name == NotifyEffectsMethod))
+        {
+            notes.Add("effects hook: already woven; nothing to do");
+            return false;
+        }
+
+        var rets = il.Where(ins => ins.OpCode == OpCodes.Ret).ToList();
+        if (rets.Count == 0)
+        {
+            notes.Add("effects hook: CameraController.ApplyEffectConfiguration has no ret; skipped");
+            return false;
+        }
+
+        var perfGate = EnsurePerfGate(module);
+        var notify = perfGate.Methods.First(m => m.Name == NotifyEffectsMethod);
+        var processor = method.Body.GetILProcessor();
+
+        // Mutate each Ret in-place to Call NotifyEffectsApplied and append a fresh Ret
+        // right after it so every existing branch target to Ret automatically lands on
+        // the hook call before returning.
+        foreach (var ret in rets)
+        {
+            ret.OpCode = OpCodes.Call;
+            ret.Operand = notify;
+            processor.InsertAfter(ret, processor.Create(OpCodes.Ret));
+        }
+
+        notes.Add($"effects hook: CameraController.ApplyEffectConfiguration now notifies {PerfGateType}.{NotifyEffectsMethod}");
+        return true;
+    }
+
+    static TypeDefinition EnsurePerfGate(ModuleDefinition module)
+    {
+        var existing = module.GetType(PerfGateType);
+        if (existing is not null) return existing;
+
+        var type = new TypeDefinition(
+            "", PerfGateType,
+            TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed
+                | TypeAttributes.Class | TypeAttributes.BeforeFieldInit,
+            module.TypeSystem.Object);
+
+        var int32 = module.TypeSystem.Int32;
+        var voidType = module.TypeSystem.Void;
+
+        // public static int BlurDownsampleDiv;
+        var divField = new FieldDefinition(
+            BlurDivField, FieldAttributes.Public | FieldAttributes.Static, int32);
+        type.Fields.Add(divField);
+
+        // public static int ScaleBlurDim(int dim)
+        // {
+        //     int div = BlurDownsampleDiv;
+        //     if (div <= 1) return dim;
+        //     int scaled = dim / div;
+        //     if (scaled >= 64) return scaled;
+        //     return dim < 64 ? dim : 64;
+        // }
+        var scaleMethod = new MethodDefinition(
+            ScaleBlurMethod,
+            MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            int32);
+        scaleMethod.Parameters.Add(new ParameterDefinition("dim", ParameterAttributes.None, int32));
+        var divLocal = new VariableDefinition(int32);
+        var scaledLocal = new VariableDefinition(int32);
+        scaleMethod.Body.Variables.Add(divLocal);
+        scaleMethod.Body.Variables.Add(scaledLocal);
+        scaleMethod.Body.InitLocals = true;
+
+        var sil = scaleMethod.Body.GetILProcessor();
+        var retDim = sil.Create(OpCodes.Ldarg_0);
+        var checkMin = sil.Create(OpCodes.Ldarg_0);
+        var ret64 = sil.Create(OpCodes.Ldc_I4_S, (sbyte)64);
+
+        sil.Append(sil.Create(OpCodes.Ldsfld, divField));
+        sil.Append(sil.Create(OpCodes.Stloc_0));
+        sil.Append(sil.Create(OpCodes.Ldloc_0));
+        sil.Append(sil.Create(OpCodes.Ldc_I4_1));
+        sil.Append(sil.Create(OpCodes.Ble_S, retDim));
+        sil.Append(sil.Create(OpCodes.Ldarg_0));
+        sil.Append(sil.Create(OpCodes.Ldloc_0));
+        sil.Append(sil.Create(OpCodes.Div));
+        sil.Append(sil.Create(OpCodes.Stloc_1));
+        sil.Append(sil.Create(OpCodes.Ldloc_1));
+        sil.Append(sil.Create(OpCodes.Ldc_I4_S, (sbyte)64));
+        sil.Append(sil.Create(OpCodes.Blt_S, checkMin));
+        sil.Append(sil.Create(OpCodes.Ldloc_1));
+        sil.Append(sil.Create(OpCodes.Ret));
+
+        sil.Append(checkMin);
+        sil.Append(sil.Create(OpCodes.Ldc_I4_S, (sbyte)64));
+        sil.Append(sil.Create(OpCodes.Bge_S, ret64));
+        sil.Append(sil.Create(OpCodes.Ldarg_0));
+        sil.Append(sil.Create(OpCodes.Ret));
+
+        sil.Append(ret64);
+        sil.Append(sil.Create(OpCodes.Ret));
+
+        sil.Append(retDim);
+        sil.Append(sil.Create(OpCodes.Ret));
+        type.Methods.Add(scaleMethod);
+
+        // public static Action OnEffectsApplied;
+        // public static void NotifyEffectsApplied() { Action cb = OnEffectsApplied; if (cb != null) cb(); }
+        // Bound directly to the target module's own CoreLibrary (netstandard/mscorlib)
+        // so weaving never introduces a foreign System.Runtime/System.Private.CoreLib ref.
+        var actionType = new TypeReference("System", "Action", module, module.TypeSystem.CoreLibrary);
+        var actionInvoke = new MethodReference("Invoke", voidType, actionType) { HasThis = true };
+
+        var cbField = new FieldDefinition(
+            EffectsAppliedField, FieldAttributes.Public | FieldAttributes.Static, actionType);
+        type.Fields.Add(cbField);
+
+        var notifyMethod = new MethodDefinition(
+            NotifyEffectsMethod,
+            MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            voidType);
+        var cbLocal = new VariableDefinition(actionType);
+        notifyMethod.Body.Variables.Add(cbLocal);
+        notifyMethod.Body.InitLocals = true;
+
+        var nil = notifyMethod.Body.GetILProcessor();
+        var done = nil.Create(OpCodes.Ret);
+        nil.Append(nil.Create(OpCodes.Ldsfld, cbField));
+        nil.Append(nil.Create(OpCodes.Stloc_0));
+        nil.Append(nil.Create(OpCodes.Ldloc_0));
+        nil.Append(nil.Create(OpCodes.Brfalse_S, done));
+        nil.Append(nil.Create(OpCodes.Ldloc_0));
+        nil.Append(nil.Create(OpCodes.Callvirt, actionInvoke));
+        nil.Append(done);
+        type.Methods.Add(notifyMethod);
+
+        module.Types.Add(type);
+        return type;
     }
 }

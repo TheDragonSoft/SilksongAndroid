@@ -189,13 +189,12 @@ final class DirectPresent implements Choreographer.FrameCallback
     }
 
     // The launcher writes game-settings.txt before every launch (SettingsStore
-    // .exportForGame). A file from before this setting existed has no line for
-    // it, and that reads as the default: on.
+    // .exportForGame). Defaults OFF for smoothest 90 Hz / 120 Hz pacing.
     private static boolean enabledInSettings(Activity activity)
     {
         File dir = activity.getExternalFilesDir(null);
         File file = dir == null ? null : new File(dir, SETTINGS);
-        if (file == null || !file.isFile()) return true;
+        if (file == null || !file.isFile()) return false;
         try (FileInputStream in = new FileInputStream(file))
         {
             byte[] bytes = new byte[(int) Math.min(file.length(), 16384)];
@@ -204,13 +203,13 @@ final class DirectPresent implements Choreographer.FrameCallback
             {
                 int eq = line.indexOf('=');
                 if (eq > 0 && line.substring(0, eq).trim().equals(KEY))
-                    return !line.substring(eq + 1).trim().equalsIgnoreCase("false");
+                    return line.substring(eq + 1).trim().equalsIgnoreCase("true");
             }
         }
         catch (Exception e)
         {
             Log.w(TAG, "could not read " + file, e);
         }
-        return true;
+        return false;
     }
 }

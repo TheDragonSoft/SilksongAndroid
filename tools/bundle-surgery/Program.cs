@@ -77,9 +77,10 @@ internal static class Program
             Console.Error.WriteLine("  set-unity-version <file> <version>               — rewrite the Unity version stamped in a SerializedFile (e.g. strip an internal branch suffix)");
             Console.Error.WriteLine("  set-graphics-apis <globalgamemanagers> <ids>     — set BuildSettings.m_GraphicsAPIs (21=Vulkan, 11=GLES3, 17=OpenGLCore)");
             Console.Error.WriteLine("  set-build-version <globalgamemanagers> <version> — set BuildSettings.m_Version (must match the SerializedFile version)");
+            Console.Error.WriteLine("  optimize-android-ggm <globalgamemanagers>        — apply Android runtime optimizations (Auto blit, MT rendering, Physics2D jobs, async upload, log stacktraces)");
             Console.Error.WriteLine("  patch-catalog-path <in.bin> <out.bin> <abs-path> — repoint an Addressables catalog's content root at an absolute path");
             Console.Error.WriteLine("  redirect-file-replace <Assembly-CSharp.dll> <SilksongIo.dll> — point the game's File.Replace calls at SafeIo (fixes saving where ReplaceFile is unsupported)");
-            Console.Error.WriteLine("  retarget-tree <src-dir> <dst-dir>               — extract-vulkan-android over a whole bundle tree, in parallel, resumable");
+            Console.Error.WriteLine("  retarget-tree <src-dir> <dst-dir> [--astc=mode]  — extract-vulkan-android + optional native ASTC transcode over a whole bundle tree");
             Console.Error.WriteLine();
             Console.Error.WriteLine("inspection (diagnostic):");
             return 2;
@@ -91,9 +92,10 @@ internal static class Program
             "set-unity-version" when args.Length >= 3 => SetUnityVersion(args[1], args[2]),
             "set-graphics-apis" when args.Length >= 3 => SetGraphicsApis(args[1], args[2]),
             "set-build-version" when args.Length >= 3 => SetBuildVersion(args[1], args[2]),
+            "optimize-android-ggm" when args.Length >= 2 => OptimizeAndroidGgm(args[1]),
             "patch-catalog-path" when args.Length >= 4 => PatchCatalogPath(args[1], args[2], args[3]),
             "redirect-file-replace" when args.Length >= 3 => RedirectFileReplace.Run(args[1], args[2]),
-            "retarget-tree" when args.Length >= 3 => RetargetTree(args[1], args[2]),
+            "retarget-tree" when args.Length >= 3 => RetargetTree(args[1], args[2], ParseAstcArg(args)),
             "extract-vulkan-android" when args.Length >= 3 => ExtractVulkanAndroid(args[1], args[2]),
             "shader-report" when args.Length >= 2 => ShaderReport(args[1]),
             _ => Usage(),
@@ -142,7 +144,19 @@ internal static class Program
     // temporary file and moved into place, and existing outputs are skipped,
     // so an interrupted run resumes rather than restarting -- worth having for
     // a multi-gigabyte job.
-    static int RetargetTree(string srcRoot, string dstRoot)
+    static AstcMode ParseAstcArg(string[] args)
+    {
+        for (int i = 3; i < args.Length; i++)
+        {
+            if (args[i].StartsWith("--astc=", StringComparison.OrdinalIgnoreCase))
+                return TextureOptimizer.ParseMode(args[i]["--astc=".Length..]);
+            if (string.Equals(args[i], "--astc", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                return TextureOptimizer.ParseMode(args[i + 1]);
+        }
+        return AstcMode.Off;
+    }
+
+    static int RetargetTree(string srcRoot, string dstRoot, AstcMode astcMode = AstcMode.Off)
     {
         srcRoot = Path.GetFullPath(srcRoot);
         dstRoot = Path.GetFullPath(dstRoot);
@@ -162,9 +176,16 @@ internal static class Program
             return 1;
         }
 
-        Console.Error.WriteLine($"  {inputs.Length} bundle(s) → {(inPlace ? "in place" : dstRoot)}");
+        if (astcMode != AstcMode.Off && !TextureOptimizer.IsNativeAvailable)
+        {
+            Console.Error.WriteLine($"  ! --astc={astcMode}: libtexopt not available on this host, skipping ASTC transcoding");
+            astcMode = AstcMode.Off;
+        }
 
-        int done = 0, skipped = 0, failed = 0;
+        Console.Error.WriteLine($"  {inputs.Length} bundle(s) → {(inPlace ? "in place" : dstRoot)}{(astcMode != AstcMode.Off ? $" [astc={astcMode}]" : "")}");
+
+        int done = 0, skipped = 0, failed = 0, texTotal = 0;
+        long vramBefore = 0, vramAfter = 0;
         var errors = new System.Collections.Concurrent.ConcurrentBag<string>();
         var sw = System.Diagnostics.Stopwatch.StartNew();
 
@@ -176,8 +197,8 @@ internal static class Program
 
             // An out-of-place run resumes by skipping outputs that already
             // exist. An in-place run cannot do that, and does not need to:
-            // RetargetOne is a no-op on a bundle that is already Android, so
-            // re-running is safe and cheap either way.
+            // RetargetOne is a no-op on a bundle that is already Android (and
+            // already ASTC when requested), so re-running is safe and cheap.
             if (!inPlace && File.Exists(output) && new FileInfo(output).Length > 0)
             {
                 Interlocked.Increment(ref skipped);
@@ -188,7 +209,16 @@ internal static class Program
                 {
                     // Each bundle gets its own AssetsManager: they hold per-file
                     // state and are not safe to share across threads.
-                    if (RetargetOne(input, output)) Interlocked.Increment(ref done);
+                    if (RetargetOne(input, output, astcMode, out var texStats))
+                    {
+                        Interlocked.Increment(ref done);
+                        if (texStats.Transcoded > 0)
+                        {
+                            Interlocked.Add(ref texTotal, texStats.Transcoded);
+                            Interlocked.Add(ref vramBefore, texStats.BytesBeforeVram);
+                            Interlocked.Add(ref vramAfter, texStats.BytesAfterVram);
+                        }
+                    }
                     else Interlocked.Increment(ref skipped);
                 }
                 catch (Exception e)
@@ -204,21 +234,26 @@ internal static class Program
         });
 
         sw.Stop();
-        Console.Error.WriteLine($"  {done} retargeted, {skipped} already Android or present, {failed} failed  in {sw.Elapsed.TotalSeconds:N0}s");
+        string astcSummary = texTotal > 0
+            ? $", {texTotal} ASTC textures ({vramBefore / (1024 * 1024)} MB RGBA32 → {vramAfter / (1024 * 1024)} MB ASTC)"
+            : "";
+        Console.Error.WriteLine($"  {done} retargeted, {skipped} already Android or present, {failed} failed{astcSummary}  in {sw.Elapsed.TotalSeconds:N0}s");
         foreach (var e in errors.Take(10)) Console.Error.WriteLine($"    ✗ {e}");
         return failed > 0 ? 1 : 0;
     }
 
     // The single-bundle body of RetargetTree: strip each shader to its Vulkan
-    // slice and stamp every inner serialized file as Android. Returns false if
+    // slice, stamp every inner serialized file as Android, and optionally
+    // transcode desktop BC7/DXT textures to hardware ASTC. Returns false if
     // the bundle needed nothing done, in which case nothing is written -- that
     // is what lets an in-place run be idempotent and safely resumable.
     //
     // Kept separate from ExtractVulkanAndroid so the batch path stays quiet:
     // printing a line per bundle across thousands of files is just noise.
-    static bool RetargetOne(string inputPath, string outputPath)
+    static bool RetargetOne(string inputPath, string outputPath, AstcMode astcMode, out AstcStats texStats)
     {
         const int ANDROID_BUILD_TARGET = 13;
+        texStats = default;
 
         var manager = new AssetsManager();
         manager.LoadClassPackage(ClassDataPath);
@@ -226,6 +261,9 @@ internal static class Program
         var bundle = manager.LoadBundleFile(inputPath, true);
         manager.LoadClassDatabaseFromPackage(bundle.file.Header.EngineVersion);
         bool changedAnything = false;
+        string bundleName = Path.GetFileName(inputPath);
+        int transcoded = 0;
+        long beforeVram = 0, afterVram = 0;
 
         foreach (var dirInfo in bundle.file.BlockAndDirInfo.DirectoryInfos)
         {
@@ -244,6 +282,15 @@ internal static class Program
                 }
             }
 
+            if (astcMode != AstcMode.Off &&
+                TextureOptimizer.OptimizeAssetsFile(manager, bundle, afile, bundleName, astcMode, out var s))
+            {
+                transcoded += s.Transcoded;
+                beforeVram += s.BytesBeforeVram;
+                afterVram += s.BytesAfterVram;
+                anyChange = true;
+            }
+
             if (afile.file.Metadata.TargetPlatform != ANDROID_BUILD_TARGET)
             {
                 afile.file.Metadata.TargetPlatform = ANDROID_BUILD_TARGET;
@@ -255,6 +302,13 @@ internal static class Program
                 changedAnything = true;
             }
         }
+
+        texStats = new AstcStats
+        {
+            Transcoded = transcoded,
+            BytesBeforeVram = beforeVram,
+            BytesAfterVram = afterVram,
+        };
 
         if (!changedAnything && string.Equals(inputPath, outputPath, StringComparison.Ordinal))
         {
@@ -507,6 +561,114 @@ internal static class Program
         info.SetNewData(bf);
         WriteInPlace(manager, afile, path);
         Console.Error.WriteLine($"  BuildSettings.m_Version: '{old}' -> '{newVersion}'");
+        return 0;
+    }
+
+    // Tunes globalgamemanagers engine settings baked for Linux desktop so the
+    // Android Vulkan player avoids redundant full-screen blits, uses mobile
+    // multithreaded rendering & Physics2D jobs, streams textures faster, and
+    // does not capture managed stack traces on every Debug.Log/Warning.
+    static int OptimizeAndroidGgm(string path)
+    {
+        var manager = new AssetsManager();
+        manager.LoadClassPackage(ClassDataPath);
+        var afile = manager.LoadAssetsFile(path);
+        manager.LoadClassDatabaseFromPackage(afile.file.Metadata.UnityVersion);
+
+        var applied = new List<string>();
+        bool changed = false;
+
+        var psInfo = afile.file.GetAssetsOfType(AssetClassID.PlayerSettings).FirstOrDefault();
+        if (psInfo != null)
+        {
+            var bf = manager.GetBaseField(afile, psInfo);
+            bool psChanged = false;
+
+            var blit = bf["androidBlitType"];
+            if (!blit.IsDummy && blit.AsInt != 2)
+            {
+                blit.AsInt = 2; // AndroidBlitType.Auto (avoids forced Always full-screen blit)
+                psChanged = true;
+                applied.Add("androidBlitType=Auto");
+            }
+            var mt = bf["mobileMTRenderingBaked"];
+            if (!mt.IsDummy && !mt.AsBool)
+            {
+                mt.AsBool = true;
+                psChanged = true;
+                applied.Add("mobileMTRenderingBaked=true");
+            }
+            var stacks = bf["m_StackTraceTypes"]["Array"];
+            if (!stacks.IsDummy && stacks.Children.Count >= 4)
+            {
+                // LogType indices: 0=Error, 1=Assert, 2=Warning, 3=Log, 4=Exception
+                if (stacks.Children[2].AsInt != 0) { stacks.Children[2].AsInt = 0; psChanged = true; }
+                if (stacks.Children[3].AsInt != 0) { stacks.Children[3].AsInt = 0; psChanged = true; }
+                if (psChanged) applied.Add("stackTrace[Log,Warn]=None");
+            }
+            if (psChanged) { psInfo.SetNewData(bf); changed = true; }
+        }
+
+        var gsInfo = afile.file.GetAssetsOfType(AssetClassID.GraphicsSettings).FirstOrDefault();
+        if (gsInfo != null)
+        {
+            var bf = manager.GetBaseField(afile, gsInfo);
+            var logShader = bf["m_LogWhenShaderIsCompiled"];
+            if (!logShader.IsDummy && logShader.AsBool)
+            {
+                logShader.AsBool = false;
+                gsInfo.SetNewData(bf);
+                changed = true;
+                applied.Add("logShaderCompile=false");
+            }
+        }
+
+        var p2Info = afile.file.GetAssetsOfType(AssetClassID.Physics2DSettings).FirstOrDefault();
+        if (p2Info != null)
+        {
+            var bf = manager.GetBaseField(afile, p2Info);
+            var jobs = bf["m_JobOptions"]["useMultithreading"];
+            if (!jobs.IsDummy && !jobs.AsBool)
+            {
+                jobs.AsBool = true;
+                p2Info.SetNewData(bf);
+                changed = true;
+                applied.Add("physics2D.MT=true");
+            }
+        }
+
+        var qsInfo = afile.file.GetAssetsOfType(AssetClassID.QualitySettings).FirstOrDefault();
+        if (qsInfo != null)
+        {
+            var bf = manager.GetBaseField(afile, qsInfo);
+            var levels = bf["m_QualitySettings"]["Array"];
+            bool qsChanged = false;
+            if (!levels.IsDummy)
+            {
+                foreach (var q in levels.Children)
+                {
+                    var vsync = q["vSyncCount"];
+                    if (!vsync.IsDummy && vsync.AsInt != 0) { vsync.AsInt = 0; qsChanged = true; }
+                    var slice = q["asyncUploadTimeSlice"];
+                    if (!slice.IsDummy && slice.AsInt < 4) { slice.AsInt = 4; qsChanged = true; }
+                    var buf = q["asyncUploadBufferSize"];
+                    if (!buf.IsDummy && buf.AsInt < 16) { buf.AsInt = 16; qsChanged = true; }
+                }
+            }
+            if (qsChanged)
+            {
+                qsInfo.SetNewData(bf);
+                changed = true;
+                applied.Add("quality(vsync=0,asyncUpload=4ms/16MB)");
+            }
+        }
+
+        if (changed)
+            WriteInPlace(manager, afile, path);
+        else
+            manager.UnloadAll();
+
+        Console.Error.WriteLine($"  optimize-android-ggm: {(applied.Count > 0 ? string.Join(", ", applied) : "already optimal")}");
         return 0;
     }
 

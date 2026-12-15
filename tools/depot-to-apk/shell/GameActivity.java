@@ -596,20 +596,27 @@ public class GameActivity extends PlayerActivity
             w = new java.io.BufferedWriter(
                 new java.io.OutputStreamWriter(new java.io.FileOutputStream(out, true)));
             long written = out.length();
+            long lastFlushMs = android.os.SystemClock.elapsedRealtime();
             try
             {
                 w.write(header);
+                w.flush();
                 for (String line; (line = in.readLine()) != null; )
                 {
                     w.write(line);
                     w.write('\n');
-                    // Flushed per line on purpose, the same bargain
-                    // LauncherLog makes: the whole point is to survive the
-                    // process dying, and a buffered writer's last few
-                    // kilobytes are the ones that say why it died.
-                    w.flush();
+                    boolean noteworthy = isNoteworthy(line);
+                    long nowMs = android.os.SystemClock.elapsedRealtime();
+                    // Batch ordinary lines onto FUSE storage every 1.5s to avoid
+                    // per-line write syscalls during gameplay while flushing errors
+                    // and save events immediately so crash context is never lost.
+                    if (noteworthy || (nowMs - lastFlushMs) >= 1500L)
+                    {
+                        w.flush();
+                        lastFlushMs = nowMs;
+                    }
 
-                    if (saveOut != null && isNoteworthy(line))
+                    if (saveOut != null && noteworthy)
                     {
                         // Opened on the first line worth keeping, so a session
                         // that saves without trouble adds nothing at all --
@@ -1016,7 +1023,9 @@ public class GameActivity extends PlayerActivity
     {
         if (!adpfEnabled || Build.VERSION.SDK_INT < 31) return;
         final int hz = requestedTargetFps > 0 ? requestedTargetFps : Math.max(30, Math.round(targetHz));
-        adpfTargetNanos = 1_000_000_000L / hz;
+        // Target 85% of the vsync interval (e.g. 9.44 ms at 90 Hz) so Qualcomm/Adreno
+        // DCVS boosts clocks proactively before a frame actually misses vsync.
+        adpfTargetNanos = (1_000_000_000L * 85L) / (hz * 100L);
         final int gen;
         synchronized (adpfLock)
         {
