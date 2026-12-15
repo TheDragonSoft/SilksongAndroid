@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "kind": "porting",
+  "label": "baseline-tabA9plus-2.1.0",
+  "timestamp": "2026-12-07T16:27:01+00:00",
+  "git": {
+    "sha": "e9e3e18",
+    "sha_full": "e9e3e183dcc2eae5798a046faa24c9505abe4cd8",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "R92Y8037R1X",
+    "manufacturer": "samsung",
+    "model": "SM-X210",
+    "device": "gta9pwifi",
+    "android_release": "16",
+    "api_level": "36",
+    "abilist": "arm64-v8a,armeabi-v7a,armeabi",
+    "cores": 8,
+    "mem_total_mb": 7401,
+    "mem_avail_mb": 3377,
+    "data_total_mb": 110308,
+    "data_free_mb": 35959,
+    "is_emulator": false
+  },
+  "depot_push": null,
+  "stages": {},
+  "il2cpp": {
+    "oom_retries": 0
+  },
+  "libil2cpp": {},
+  "compile_phases": {
+    "phases": {
+      "phase_a_gen_cpp": {
+        "tus": 961,
+        "rebuilt": 961,
+        "unchanged": 0,
+        "objects": 961,
+        "seconds": 3224,
+        "ms": 3224000
+      },
+      "phase_b_gen_c": {
+        "tus": 200,
+        "rebuilt": 200,
+        "unchanged": 0,
+        "objects": 200,
+        "seconds": 70,
+        "ms": 70000
+      },
+      "phase_c_runtime": {
+        "tus": 360,
+        "rebuilt": 360,
+        "unchanged": 0,
+        "objects": 360,
+        "seconds": 377,
+        "ms": 377000
+      },
+      "phase_c2_bdwgc": {
+        "seconds": 5,
+        "ms": 5000
+      },
+      "phase_c3_zlib": {
+        "tus": 14,
+        "objects": 14,
+        "seconds": 3,
+        "ms": 3000
+      },
+      "phase_c4_brotli": {
+        "tus": 29,
+        "objects": 29,
+        "seconds": 17,
+        "ms": 17000
+      },
+      "phase_d_link": {
+        "seconds": 14,
+        "ms": 14000
+      }
+    },
+    "device_model": "SM-X210",
+    "cores": 8,
+    "jobs": 4,
+    "clang": "clang version 21.1.8",
+    "total_seconds": 3734,
+    "total_ms": 3734000
+  },
+  "artifacts": {
+    "libil2cpp_so_bytes": 317813928,
+    "global_metadata_bytes": 35973112,
+    "patches_dll_bytes": 888320,
+    "input_system_dll_bytes": 1068032
+  }
+}

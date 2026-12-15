@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "kind": "compile_micro",
+  "label": "jobs-8",
+  "experiment_group": "porting_jobs",
+  "timestamp": "2026-12-07T18:12:55+00:00",
+  "git": {
+    "sha": "0757b64",
+    "sha_full": "0757b6413b805c6778cb4fdb48733d6425b6c526",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "R92Y8037R1X",
+    "manufacturer": "samsung",
+    "model": "SM-X210",
+    "device": "gta9pwifi",
+    "android_release": "16",
+    "api_level": "36",
+    "abilist": "arm64-v8a,armeabi-v7a,armeabi",
+    "cores": 8,
+    "mem_total_mb": 7401,
+    "mem_avail_mb": 3903,
+    "data_total_mb": 110308,
+    "data_free_mb": 36037,
+    "is_emulator": false
+  },
+  "config": {
+    "opt": "-Os",
+    "invoker_opt": "-Os",
+    "arch": "armv8-a",
+    "extra_flags": "-fstack-protector -funwind-tables",
+    "pch": true,
+    "jobs": 8,
+    "jumbo_batch": 0,
+    "tu_count": 10
+  },
+  "summary": {
+    "wall_ms": 22891.43,
+    "pch_build_ms": 2350.0,
+    "tu_sum_ms": 117770.0,
+    "tu_median_ms": 12700.0,
+    "src_total_bytes": 15355251,
+    "obj_total_bytes": 4698416,
+    "src_kb_per_s": 655.06,
+    "invoker_table_ms": null,
+    "projected_phase_a_s": 2213.5,
+    "temp_start_c": null,
+    "temp_end_c": null
+  },
+  "tus": [
+    {
+      "name": "Generics__228.cpp",
+      "size_class": "medium",
+      "src_bytes": 1092797,
+      "obj_bytes": 162096,
+      "elapsed_ms": 9767.0
+    },
+    {
+      "name": "Assembly-CSharp__24.cpp",
+      "size_class": "medium",
+      "src_bytes": 1425927,
+      "obj_bytes": 460720,
+      "elapsed_ms": 10429.0
+    },
+    {
+      "name": "UnityEngine.TerrainModule__1.cpp",
+      "size_class": "small",
+      "src_bytes": 81,
+      "obj_bytes": 632,
+      "elapsed_ms": 862.0
+    },
+    {
+      "name": "Generics__59.cpp",
+      "size_class": "medium",
+      "src_bytes": 941703,
+      "obj_bytes": 294560,
+      "elapsed_ms": 12042.0
+    },
+    {
+      "name": "Assembly-CSharp-firstpass.cpp",
+      "size_class": "medium",
+      "src_bytes": 1271535,
+      "obj_bytes": 511856,
+      "elapsed_ms": 13358.0
+    },
+    {
+      "name": "System.Xml__19.cpp",
+      "size_class": "medium",
+      "src_bytes": 1562908,
+      "obj_bytes": 579008,
+      "elapsed_ms": 13622.0
+    },
+    {
+      "name": "I18N.West.cpp",
+      "size_class": "small",
+      "src_bytes": 316779,
+      "obj_bytes": 67288,
+      "elapsed_ms": 4472.0
+    },
+    {
+      "name": "GenericMethods__66.cpp",
+      "size_class": "medium",
+      "src_bytes": 2075275,
+      "obj_bytes": 512712,
+      "elapsed_ms": 14873.0
+    },
+    {
+      "name": "System.Data__17.cpp",
+      "size_class": "medium",
+      "src_bytes": 1761157,
+      "obj_bytes": 694544,
+      "elapsed_ms": 15713.0
+    },
+    {
+      "name": "GenericMethods__12.cpp",
+      "size_class": "large",
+      "src_bytes": 4907089,
+      "obj_bytes": 1415000,
+      "elapsed_ms": 22632.0
+    }
+  ],
+  "notes": "Parallel worker sweep JOBS=8 on Snapdragon 695 (6 little + 2 big)"
+}

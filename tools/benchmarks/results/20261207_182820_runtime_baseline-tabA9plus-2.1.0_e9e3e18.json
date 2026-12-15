@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "kind": "runtime",
+  "label": "baseline-tabA9plus-2.1.0",
+  "timestamp": "2026-12-07T16:28:20+00:00",
+  "git": {
+    "sha": "e9e3e18",
+    "sha_full": "e9e3e183dcc2eae5798a046faa24c9505abe4cd8",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "R92Y8037R1X",
+    "manufacturer": "samsung",
+    "model": "SM-X210",
+    "device": "gta9pwifi",
+    "android_release": "16",
+    "api_level": "36",
+    "abilist": "arm64-v8a,armeabi-v7a,armeabi",
+    "cores": 8,
+    "mem_total_mb": 7401,
+    "mem_avail_mb": 3355,
+    "data_total_mb": 110308,
+    "data_free_mb": 35956,
+    "is_emulator": false
+  },
+  "config": {
+    "duration_s": 30,
+    "launch_runs": 2,
+    "skip_intro": true,
+    "perf_log": true,
+    "perf_overlay_draw": false
+  },
+  "launch_summary": {
+    "displayed_ms": {
+      "count": 2,
+      "mean": 915.5,
+      "median": 915.5,
+      "min": 479.0,
+      "max": 1352.0,
+      "p95": 1352.0,
+      "stdev": 617.304
+    },
+    "am_total_time_ms": {
+      "count": 2,
+      "mean": 915.5,
+      "median": 915.5,
+      "min": 479.0,
+      "max": 1352.0,
+      "p95": 1352.0,
+      "stdev": 617.304
+    },
+    "first_scene_t_ms": {
+      "count": 0
+    },
+    "shader_warmup_total_ms": {
+      "count": 0
+    }
+  },
+  "launch_runs": [
+    {
+      "displayed_ms": 1352,
+      "scenes": [],
+      "first_scene_t_ms": null,
+      "shader_warmups": [],
+      "shader_warmup_total_ms": null,
+      "perf_overlay_enabled": false,
+      "crashes": [
+        "12-07 18:27:25.345 E/hansen.silksong(16470): Unable to open libpenguin.so: dlopen failed: library \"libpenguin.so\" not found."
+      ],
+      "am_start_wall_ms": 1462.7,
+      "am_total_time_ms": 1352
+    },
+    {
+      "displayed_ms": 479,
+      "scenes": [],
+      "first_scene_t_ms": null,
+      "shader_warmups": [],
+      "shader_warmup_total_ms": null,
+      "perf_overlay_enabled": false,
+      "crashes": [
+        "12-07 18:27:45.243 E/hansen.silksong(16885): Unable to open libpenguin.so: dlopen failed: library \"libpenguin.so\" not found."
+      ],
+      "am_start_wall_ms": 572.79,
+      "am_total_time_ms": 479
+    }
+  ],
+  "perf_csv_path": null,
+  "perf": {},
+  "meminfo": {
+    "total_pss_mb_avg": 37.55,
+    "total_pss_mb_peak": 38.39,
+    "total_rss_mb_avg": 88.43,
+    "total_rss_mb_peak": 90.14,
+    "native_heap_pss_mb_avg": 4.15,
+    "native_heap_pss_mb_peak": 4.16
+  },
+  "gfxinfo": {
+    "total_frames": 1,
+    "janky_frames": 1,
+    "janky_pct": 100.0,
+    "p50_ms": 69,
+    "p90_ms": 69,
+    "p95_ms": 69,
+    "p99_ms": 69
+  }
+}

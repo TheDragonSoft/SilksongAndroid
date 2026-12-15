@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "kind": "compile_micro",
+  "label": "inc-hash-diff",
+  "experiment_group": "incremental_diff",
+  "timestamp": "2026-12-07T16:51:05+00:00",
+  "git": {
+    "sha": "b34d70a",
+    "sha_full": "b34d70a48000bc39e3f16932120b506087a10abc",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "R92Y8037R1X",
+    "manufacturer": "samsung",
+    "model": "SM-X210",
+    "device": "gta9pwifi",
+    "android_release": "16",
+    "api_level": "36",
+    "abilist": "arm64-v8a,armeabi-v7a,armeabi",
+    "cores": 8,
+    "mem_total_mb": 7401,
+    "mem_avail_mb": 2827,
+    "data_total_mb": 110308,
+    "data_free_mb": 35929,
+    "is_emulator": false
+  },
+  "config": {
+    "tu_count": 961,
+    "benchmark": "incremental_manifest_diff"
+  },
+  "summary": {
+    "hash_diff_old_ms": 146760.0,
+    "hash_diff_new_ms": 107.0,
+    "speedup_x": 1371.6,
+    "wall_ms": 107.0
+  },
+  "tus": [],
+  "notes": "Old grep|head|cut loop (146760ms) vs single-pass awk (107ms) over 961 TUs (1371.6x faster)"
+}

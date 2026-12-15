@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "kind": "porting",
+  "label": "baseline-push",
+  "timestamp": "2026-12-06T22:16:21+00:00",
+  "git": {
+    "sha": "7f49440",
+    "sha_full": "7f49440e9da14b5c299d7834a3620d99696f4c03",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "emulator-5554",
+    "manufacturer": "Google",
+    "model": "sdk_gphone64_x86_64",
+    "device": "emu64xa",
+    "android_release": "17",
+    "api_level": "37",
+    "abilist": "x86_64,arm64-v8a",
+    "cores": 4,
+    "mem_total_mb": 5922,
+    "mem_avail_mb": 4176,
+    "data_total_mb": 28050,
+    "data_free_mb": 26756,
+    "is_emulator": true
+  },
+  "depot_push": {
+    "pushed_bytes": 8201688722,
+    "pushed_mb": 7821.74,
+    "push_ms": 271292.4,
+    "push_mb_per_s": 28.83
+  },
+  "stages": {},
+  "il2cpp": {
+    "oom_retries": 0
+  },
+  "libil2cpp": {},
+  "compile_phases": {},
+  "artifacts": {}
+}

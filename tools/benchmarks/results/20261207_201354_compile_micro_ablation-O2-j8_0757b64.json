@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "kind": "compile_micro",
+  "label": "ablation-O2-j8",
+  "experiment_group": "porting_ablation",
+  "timestamp": "2026-12-07T18:13:54+00:00",
+  "git": {
+    "sha": "0757b64",
+    "sha_full": "0757b6413b805c6778cb4fdb48733d6425b6c526",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "R92Y8037R1X",
+    "manufacturer": "samsung",
+    "model": "SM-X210",
+    "device": "gta9pwifi",
+    "android_release": "16",
+    "api_level": "36",
+    "abilist": "arm64-v8a,armeabi-v7a,armeabi",
+    "cores": 8,
+    "mem_total_mb": 7401,
+    "mem_avail_mb": 3906,
+    "data_total_mb": 110308,
+    "data_free_mb": 36015,
+    "is_emulator": false
+  },
+  "config": {
+    "opt": "-O2",
+    "invoker_opt": "-O2",
+    "arch": "armv8-a",
+    "extra_flags": "-fstack-protector -funwind-tables",
+    "pch": true,
+    "jobs": 8,
+    "jumbo_batch": 0,
+    "tu_count": 10
+  },
+  "summary": {
+    "wall_ms": 22559.12,
+    "pch_build_ms": 2380.0,
+    "tu_sum_ms": 124349.0,
+    "tu_median_ms": 13849.5,
+    "src_total_bytes": 15355251,
+    "obj_total_bytes": 4809088,
+    "src_kb_per_s": 664.71,
+    "invoker_table_ms": null,
+    "projected_phase_a_s": 2181.4,
+    "temp_start_c": null,
+    "temp_end_c": null
+  },
+  "tus": [
+    {
+      "name": "Generics__228.cpp",
+      "size_class": "medium",
+      "src_bytes": 1092797,
+      "obj_bytes": 164296,
+      "elapsed_ms": 10040.0
+    },
+    {
+      "name": "Assembly-CSharp__24.cpp",
+      "size_class": "medium",
+      "src_bytes": 1425927,
+      "obj_bytes": 474704,
+      "elapsed_ms": 10701.0
+    },
+    {
+      "name": "UnityEngine.TerrainModule__1.cpp",
+      "size_class": "small",
+      "src_bytes": 81,
+      "obj_bytes": 632,
+      "elapsed_ms": 865.0
+    },
+    {
+      "name": "Generics__59.cpp",
+      "size_class": "medium",
+      "src_bytes": 941703,
+      "obj_bytes": 307384,
+      "elapsed_ms": 12995.0
+    },
+    {
+      "name": "I18N.West.cpp",
+      "size_class": "small",
+      "src_bytes": 316779,
+      "obj_bytes": 67968,
+      "elapsed_ms": 4295.0
+    },
+    {
+      "name": "System.Data__17.cpp",
+      "size_class": "medium",
+      "src_bytes": 1761157,
+      "obj_bytes": 750880,
+      "elapsed_ms": 14704.0
+    },
+    {
+      "name": "Assembly-CSharp-firstpass.cpp",
+      "size_class": "medium",
+      "src_bytes": 1271535,
+      "obj_bytes": 509368,
+      "elapsed_ms": 15921.0
+    },
+    {
+      "name": "GenericMethods__66.cpp",
+      "size_class": "medium",
+      "src_bytes": 2075275,
+      "obj_bytes": 513912,
+      "elapsed_ms": 16267.0
+    },
+    {
+      "name": "System.Xml__19.cpp",
+      "size_class": "medium",
+      "src_bytes": 1562908,
+      "obj_bytes": 598840,
+      "elapsed_ms": 16264.0
+    },
+    {
+      "name": "GenericMethods__12.cpp",
+      "size_class": "large",
+      "src_bytes": 4907089,
+      "obj_bytes": 1421104,
+      "elapsed_ms": 22297.0
+    }
+  ],
+  "notes": "Apples-to-apples -O2 baseline at JOBS=8"
+}

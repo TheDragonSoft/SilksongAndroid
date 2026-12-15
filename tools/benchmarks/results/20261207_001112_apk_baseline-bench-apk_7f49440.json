@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "kind": "apk",
+  "source": "github_actions",
+  "label": "baseline-bench-apk",
+  "timestamp": "2026-12-06T22:11:11+00:00",
+  "git": {
+    "sha": "7f49440",
+    "sha_full": "7f49440e9da14b5c299d7834a3620d99696f4c03",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "github_run": {
+    "id": "47707652398",
+    "url": "https://github.com/TheDragonSoft/SilksongAndroid/actions/runs/47707652398",
+    "branch": "feat/benchmarks",
+    "sha": "818d92c13efa845dd8018bb007e07f6ead7c1deb",
+    "conclusion": "success"
+  },
+  "total_ms": 290000,
+  "steps_ms": {
+    "Set up job": 2000,
+    "Run actions/checkout@v4": 1000,
+    "Resolve version": 0,
+    "Check for an existing release": 1000,
+    "Prepare signing key": 0,
+    "Run docker/setup-buildx-action@v3": 5000,
+    "Build the image": 29000,
+    "Cache Unity's Android player module": 22000,
+    "Cache the dex output": 2000,
+    "Build the APK": 215000,
+    "Verify the APK": 1000,
+    "Upload the build artefact": 3000,
+    "Post Cache the dex output": 4000,
+    "Post Cache Unity's Android player module": 0,
+    "Post Build the image": 1000,
+    "Post Run docker/setup-buildx-action@v3": 1000,
+    "Post Run actions/checkout@v4": 0,
+    "Complete job": 0
+  },
+  "apk": {
+    "path": "build\\bench\\SilksongAndroid-2.2.0.apk",
+    "bytes": 69760321,
+    "mb": 66.53,
+    "sha256": "71720660b9f99aef42655ecb4219850c48dfd0bc666c052bd7bc48b2cc0849ea"
+  }
+}

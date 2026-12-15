@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "kind": "compile_micro",
+  "label": "flag-O2-baseline",
+  "experiment_group": "porting_flags",
+  "timestamp": "2026-12-07T16:54:53+00:00",
+  "git": {
+    "sha": "b34d70a",
+    "sha_full": "b34d70a48000bc39e3f16932120b506087a10abc",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "R92Y8037R1X",
+    "manufacturer": "samsung",
+    "model": "SM-X210",
+    "device": "gta9pwifi",
+    "android_release": "16",
+    "api_level": "36",
+    "abilist": "arm64-v8a,armeabi-v7a,armeabi",
+    "cores": 8,
+    "mem_total_mb": 7401,
+    "mem_avail_mb": 3109,
+    "data_total_mb": 110308,
+    "data_free_mb": 35399,
+    "is_emulator": false
+  },
+  "config": {
+    "opt": "-O2",
+    "invoker_opt": "-O2",
+    "arch": "armv8-a",
+    "extra_flags": "-fstack-protector -funwind-tables",
+    "pch": true,
+    "jobs": 6,
+    "jumbo_batch": 0,
+    "tu_count": 11
+  },
+  "summary": {
+    "wall_ms": 144866.13,
+    "pch_build_ms": 2499.0,
+    "tu_sum_ms": 293881.0,
+    "tu_median_ms": 15066.0,
+    "src_total_bytes": 51392315,
+    "obj_total_bytes": 25795424,
+    "src_kb_per_s": 346.44,
+    "invoker_table_ms": 144622.0,
+    "projected_phase_a_s": 4185.4,
+    "temp_start_c": null,
+    "temp_end_c": null
+  },
+  "tus": [
+    {
+      "name": "Assembly-CSharp__24.cpp",
+      "size_class": "medium",
+      "src_bytes": 1425927,
+      "obj_bytes": 474704,
+      "elapsed_ms": 9672.0
+    },
+    {
+      "name": "GenericMethods__66.cpp",
+      "size_class": "medium",
+      "src_bytes": 2075275,
+      "obj_bytes": 513912,
+      "elapsed_ms": 16484.0
+    },
+    {
+      "name": "System.Data__17.cpp",
+      "size_class": "medium",
+      "src_bytes": 1761157,
+      "obj_bytes": 750880,
+      "elapsed_ms": 21562.0
+    },
+    {
+      "name": "System.Xml__19.cpp",
+      "size_class": "medium",
+      "src_bytes": 1562908,
+      "obj_bytes": 598840,
+      "elapsed_ms": 22032.0
+    },
+    {
+      "name": "Assembly-CSharp-firstpass.cpp",
+      "size_class": "medium",
+      "src_bytes": 1271535,
+      "obj_bytes": 509368,
+      "elapsed_ms": 15066.0
+    },
+    {
+      "name": "UnityEngine.TerrainModule__1.cpp",
+      "size_class": "small",
+      "src_bytes": 81,
+      "obj_bytes": 632,
+      "elapsed_ms": 1260.0
+    },
+    {
+      "name": "I18N.West.cpp",
+      "size_class": "small",
+      "src_bytes": 316779,
+      "obj_bytes": 67968,
+      "elapsed_ms": 4731.0
+    },
+    {
+      "name": "Generics__228.cpp",
+      "size_class": "medium",
+      "src_bytes": 1092797,
+      "obj_bytes": 164296,
+      "elapsed_ms": 11635.0
+    },
+    {
+      "name": "GenericMethods__12.cpp",
+      "size_class": "large",
+      "src_bytes": 4907089,
+      "obj_bytes": 1421104,
+      "elapsed_ms": 33726.0
+    },
+    {
+      "name": "Generics__59.cpp",
+      "size_class": "medium",
+      "src_bytes": 941703,
+      "obj_bytes": 307384,
+      "elapsed_ms": 13091.0
+    },
+    {
+      "name": "Il2CppInvokerTable.cpp",
+      "size_class": "monster_36mb",
+      "src_bytes": 36037064,
+      "obj_bytes": 20986336,
+      "elapsed_ms": 144622.0
+    }
+  ],
+  "notes": "Stock build-il2cpp.sh flags (-O2, armv8-a, PCH)"
+}

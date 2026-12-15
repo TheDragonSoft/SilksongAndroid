@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "kind": "porting",
+  "label": "opt-fastest-cold",
+  "timestamp": "2026-12-07T20:29:03+00:00",
+  "git": {
+    "sha": "8d4a70e",
+    "sha_full": "8d4a70ebb535e7b01c5517ffdea690246cefe475",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "R92Y8037R1X",
+    "manufacturer": "samsung",
+    "model": "SM-X210",
+    "device": "gta9pwifi",
+    "android_release": "16",
+    "api_level": "36",
+    "abilist": "arm64-v8a,armeabi-v7a,armeabi",
+    "cores": 8,
+    "mem_total_mb": 7401,
+    "mem_avail_mb": 4459,
+    "data_total_mb": 110308,
+    "data_free_mb": 36733,
+    "is_emulator": false
+  },
+  "depot_push": null,
+  "stages": {
+    "content_retarget": {
+      "status": "ok",
+      "ms": 106899
+    },
+    "port_total": {
+      "status": "ok",
+      "ms": 2041238
+    }
+  },
+  "il2cpp": {
+    "oom_retries": 0
+  },
+  "libil2cpp": {},
+  "compile_phases": {
+    "phases": {
+      "phase_a_gen_cpp": {
+        "tus": 541,
+        "rebuilt": 541,
+        "unchanged": 0,
+        "objects": 541,
+        "seconds": 742,
+        "ms": 742000
+      },
+      "phase_b_gen_c": {
+        "tus": 140,
+        "rebuilt": 140,
+        "unchanged": 0,
+        "objects": 140,
+        "seconds": 24,
+        "ms": 24000
+      },
+      "phase_c_runtime": {
+        "tus": 360,
+        "rebuilt": 360,
+        "unchanged": 0,
+        "objects": 360,
+        "seconds": 127,
+        "ms": 127000
+      },
+      "phase_c2_bdwgc": {
+        "seconds": 4,
+        "ms": 4000
+      },
+      "phase_c3_zlib": {
+        "tus": 14,
+        "objects": 14,
+        "seconds": 2,
+        "ms": 2000
+      },
+      "phase_c4_brotli": {
+        "tus": 29,
+        "objects": 29,
+        "seconds": 13,
+        "ms": 13000
+      },
+      "phase_d_link": {
+        "seconds": 4,
+        "ms": 4000
+      }
+    },
+    "device_model": "SM-X210",
+    "cores": 8,
+    "jobs": 4,
+    "clang": "clang version 21.1.8",
+    "total_seconds": 916,
+    "total_ms": 916000
+  },
+  "artifacts": {
+    "libil2cpp_so_bytes": 213888928,
+    "global_metadata_bytes": 30121936,
+    "patches_dll_bytes": 905216,
+    "input_system_dll_bytes": 1068032
+  }
+}

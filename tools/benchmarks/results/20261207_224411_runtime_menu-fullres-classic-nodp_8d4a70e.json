@@ -1,0 +1,258 @@
+{
+  "schema_version": 1,
+  "kind": "runtime",
+  "label": "menu-fullres-classic-nodp",
+  "timestamp": "2026-12-07T20:44:11+00:00",
+  "git": {
+    "sha": "8d4a70e",
+    "sha_full": "8d4a70ebb535e7b01c5517ffdea690246cefe475",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "R92Y8037R1X",
+    "manufacturer": "samsung",
+    "model": "SM-X210",
+    "device": "gta9pwifi",
+    "android_release": "16",
+    "api_level": "36",
+    "abilist": "arm64-v8a,armeabi-v7a,armeabi",
+    "cores": 8,
+    "mem_total_mb": 7401,
+    "mem_avail_mb": 2938,
+    "data_total_mb": 110308,
+    "data_free_mb": 36724,
+    "is_emulator": false
+  },
+  "config": {
+    "duration_s": 35,
+    "launch_runs": 1,
+    "skip_intro": true,
+    "perf_log": true,
+    "perf_overlay_draw": false,
+    "extra_settings": {
+      "direct_present": "false",
+      "perf_boost": "true",
+      "visual_mode": "classic",
+      "blur_quality": "full",
+      "bloom_quality": "full",
+      "film_grain": "default",
+      "particle_density": "100",
+      "crisp_textures": "false"
+    }
+  },
+  "launch_summary": {
+    "displayed_ms": {
+      "count": 1,
+      "mean": 332.0,
+      "median": 332.0,
+      "min": 332.0,
+      "max": 332.0,
+      "p95": 332.0,
+      "stdev": 0.0
+    },
+    "am_total_time_ms": {
+      "count": 1,
+      "mean": 332.0,
+      "median": 332.0,
+      "min": 332.0,
+      "max": 332.0,
+      "p95": 332.0,
+      "stdev": 0.0
+    },
+    "first_scene_t_ms": {
+      "count": 1,
+      "mean": 2836.0,
+      "median": 2836.0,
+      "min": 2836.0,
+      "max": 2836.0,
+      "p95": 2836.0,
+      "stdev": 0.0
+    },
+    "shader_warmup_total_ms": {
+      "count": 1,
+      "mean": 299.0,
+      "median": 299.0,
+      "min": 299.0,
+      "max": 299.0,
+      "p95": 299.0,
+      "stdev": 0.0
+    }
+  },
+  "launch_runs": [
+    {
+      "displayed_ms": 332,
+      "scenes": [
+        {
+          "scene": "Pre_Menu_Intro",
+          "t_ms": 2836
+        },
+        {
+          "scene": "Menu_Title",
+          "t_ms": 8099
+        }
+      ],
+      "first_scene_t_ms": 2836,
+      "shader_warmups": [
+        {
+          "scene": "Pre_Menu_Intro",
+          "ms": 87
+        },
+        {
+          "scene": "Menu_Title",
+          "ms": 212
+        }
+      ],
+      "shader_warmup_total_ms": 299,
+      "perf_overlay_enabled": true,
+      "crashes": [],
+      "am_start_wall_ms": 492.03,
+      "am_total_time_ms": 332
+    }
+  ],
+  "perf_csv_path": "/storage/emulated/0/Android/data/com.jakobkhansen.silksong/files/perf/perf_20261207_224332.csv",
+  "perf": {
+    "sample_rows": 30,
+    "scenes": {
+      "Pre_Menu_Loader": 1,
+      "Pre_Menu_Intro": 4,
+      "Menu_Title": 25
+    },
+    "primary_scene": "Menu_Title",
+    "steady": {
+      "total_rows": 25,
+      "steady_rows": 23,
+      "fps_avg": 79.204,
+      "fps_min": 75.8,
+      "ms_p50_avg": 11.14,
+      "ms_p99_avg": 24.714,
+      "ms_p99_worst": 33.43,
+      "transition_max_ms": 2394.59,
+      "pct_at_cap_avg": 86.87,
+      "main_ms_avg": 12.628,
+      "rnd_ms_avg": 0.0,
+      "gpu_ms_avg": null,
+      "gpu_pct_avg": 98.435,
+      "gpu_mhz_avg": 840.0,
+      "curr_ma_avg": 368.087
+    },
+    "by_scene": {
+      "Pre_Menu_Loader": {
+        "total_rows": 1,
+        "steady_rows": 1,
+        "fps_avg": 2.5,
+        "fps_min": 2.5,
+        "ms_p50_avg": 545.67,
+        "ms_p99_avg": 596.31,
+        "ms_p99_worst": 596.31,
+        "transition_max_ms": 596.31,
+        "pct_at_cap_avg": 0.0,
+        "main_ms_avg": 543.85,
+        "rnd_ms_avg": 0.0,
+        "gpu_ms_avg": null,
+        "gpu_pct_avg": 8.0,
+        "gpu_mhz_avg": 266.0,
+        "curr_ma_avg": 243.0
+      },
+      "Pre_Menu_Intro": {
+        "total_rows": 4,
+        "steady_rows": 4,
+        "fps_avg": 43.05,
+        "fps_min": 39.1,
+        "ms_p50_avg": 19.485,
+        "ms_p99_avg": 354.118,
+        "ms_p99_worst": 982.12,
+        "transition_max_ms": 982.12,
+        "pct_at_cap_avg": 51.3,
+        "main_ms_avg": 332.202,
+        "rnd_ms_avg": 0.0,
+        "gpu_ms_avg": null,
+        "gpu_pct_avg": 40.5,
+        "gpu_mhz_avg": 409.5,
+        "curr_ma_avg": 320.0
+      },
+      "Menu_Title": {
+        "total_rows": 25,
+        "steady_rows": 23,
+        "fps_avg": 79.204,
+        "fps_min": 75.8,
+        "ms_p50_avg": 11.14,
+        "ms_p99_avg": 24.714,
+        "ms_p99_worst": 33.43,
+        "transition_max_ms": 2394.59,
+        "pct_at_cap_avg": 86.87,
+        "main_ms_avg": 12.628,
+        "rnd_ms_avg": 0.0,
+        "gpu_ms_avg": null,
+        "gpu_pct_avg": 98.435,
+        "gpu_mhz_avg": 840.0,
+        "curr_ma_avg": 368.087
+      }
+    },
+    "fps_avg": 67.26,
+    "fps_min": 2.5,
+    "fps_max": 80.8,
+    "ms_avg": 32.642,
+    "ms_p50_avg": 30.627,
+    "ms_p99_avg": 192.845,
+    "ms_p99_worst": 2394.59,
+    "ms_max_worst": 2394.59,
+    "pct_at_cap_avg": 76.44,
+    "main_ms_avg": 152.688,
+    "rnd_ms_avg": 0.0,
+    "gpu_ms_avg": 0.0,
+    "cpu_pct_avg": null,
+    "cpu_peak_pct_avg": null,
+    "gpu_pct_avg": 87.033,
+    "gpu_mhz_avg": 744.333,
+    "draw_calls_avg": 26.133,
+    "setpass_avg": 23.733,
+    "batches_avg": 26.133,
+    "unity_ram_mb_avg": 352.767,
+    "unity_ram_mb_peak": 376.0,
+    "curr_ma_avg": 361.133,
+    "watts_avg": null,
+    "mj_per_frame_avg": null,
+    "batt_temp_c_start": null,
+    "batt_temp_c_end": null,
+    "batt_temp_c_delta": null,
+    "csv_summary": {
+      "rows": 30.0,
+      "fps_avg": 67.3,
+      "fps_min": 2.5,
+      "watts_avg": 0.0,
+      "mj_per_frame_avg": 0.0,
+      "pct_at_cap_avg": 76.4,
+      "p99_avg": 192.84,
+      "p99_worst": 2394.59
+    },
+    "metadata": [
+      "Silksong perf log 2026-12-07T22:43:33.1216700+02:00",
+      "app=2.2.0 unity=6000.0.52f1",
+      "device=samsung SM-X210 soc=ARM64 mem=7400MB",
+      "gfx=Adreno (TM) 619 | Vulkan 1.1.0 [512.762.40 (0x802fa028)] | type=Vulkan mt=True",
+      "panel=1920x1200@90Hz render=1920x1200",
+      "targetFps=90 vSyncCount=1 qualityLevel=0 antiAliasing=0 gpuMaxMHz=840",
+      "driver=system overlay=False log=True",
+      "pct_at_cap = % of frames with frame_ms <= 11.67ms (target 11.11ms +5%); mj_per_frame = watts*1000/fps (lower=better)"
+    ]
+  },
+  "meminfo": {
+    "total_pss_mb_avg": 680.13,
+    "total_pss_mb_peak": 749.47,
+    "total_rss_mb_avg": 733.78,
+    "total_rss_mb_peak": 803.56,
+    "native_heap_pss_mb_avg": 51.58,
+    "native_heap_pss_mb_peak": 58.83
+  },
+  "gfxinfo": {
+    "total_frames": 4,
+    "janky_frames": 1,
+    "janky_pct": 25.0,
+    "p50_ms": 13,
+    "p90_ms": 36,
+    "p95_ms": 36,
+    "p99_ms": 36
+  }
+}

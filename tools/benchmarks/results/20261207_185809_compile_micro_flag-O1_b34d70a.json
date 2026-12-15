@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "kind": "compile_micro",
+  "label": "flag-O1",
+  "experiment_group": "porting_flags",
+  "timestamp": "2026-12-07T16:58:09+00:00",
+  "git": {
+    "sha": "b34d70a",
+    "sha_full": "b34d70a48000bc39e3f16932120b506087a10abc",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "R92Y8037R1X",
+    "manufacturer": "samsung",
+    "model": "SM-X210",
+    "device": "gta9pwifi",
+    "android_release": "16",
+    "api_level": "36",
+    "abilist": "arm64-v8a,armeabi-v7a,armeabi",
+    "cores": 8,
+    "mem_total_mb": 7401,
+    "mem_avail_mb": 3282,
+    "data_total_mb": 110308,
+    "data_free_mb": 35398,
+    "is_emulator": false
+  },
+  "config": {
+    "opt": "-O1",
+    "invoker_opt": "-O1",
+    "arch": "armv8-a",
+    "extra_flags": "-fstack-protector -funwind-tables",
+    "pch": true,
+    "jobs": 6,
+    "jumbo_batch": 0,
+    "tu_count": 11
+  },
+  "summary": {
+    "wall_ms": 51882.94,
+    "pch_build_ms": 2382.0,
+    "tu_sum_ms": 112341.0,
+    "tu_median_ms": 11501.0,
+    "src_total_bytes": 15355251,
+    "obj_total_bytes": 4840272,
+    "src_kb_per_s": 289.02,
+    "invoker_table_ms": null,
+    "projected_phase_a_s": 5017.0,
+    "temp_start_c": null,
+    "temp_end_c": null
+  },
+  "tus": [
+    {
+      "name": "Assembly-CSharp__24.cpp",
+      "size_class": "medium",
+      "src_bytes": 1425927,
+      "obj_bytes": 475776,
+      "elapsed_ms": 9727.0
+    },
+    {
+      "name": "GenericMethods__66.cpp",
+      "size_class": "medium",
+      "src_bytes": 2075275,
+      "obj_bytes": 516800,
+      "elapsed_ms": 10053.0
+    },
+    {
+      "name": "System.Xml__19.cpp",
+      "size_class": "medium",
+      "src_bytes": 1562908,
+      "obj_bytes": 605544,
+      "elapsed_ms": 14830.0
+    },
+    {
+      "name": "System.Data__17.cpp",
+      "size_class": "medium",
+      "src_bytes": 1761157,
+      "obj_bytes": 749584,
+      "elapsed_ms": 15155.0
+    },
+    {
+      "name": "Generics__228.cpp",
+      "size_class": "medium",
+      "src_bytes": 1092797,
+      "obj_bytes": 162408,
+      "elapsed_ms": 6258.0
+    },
+    {
+      "name": "UnityEngine.TerrainModule__1.cpp",
+      "size_class": "small",
+      "src_bytes": 81,
+      "obj_bytes": 632,
+      "elapsed_ms": 1230.0
+    },
+    {
+      "name": "I18N.West.cpp",
+      "size_class": "small",
+      "src_bytes": 316779,
+      "obj_bytes": 85792,
+      "elapsed_ms": 3359.0
+    },
+    {
+      "name": "GenericMethods__12.cpp",
+      "size_class": "large",
+      "src_bytes": 4907089,
+      "obj_bytes": 1421112,
+      "elapsed_ms": 23192.0
+    },
+    {
+      "name": "Assembly-CSharp-firstpass.cpp",
+      "size_class": "medium",
+      "src_bytes": 1271535,
+      "obj_bytes": 512376,
+      "elapsed_ms": 15588.0
+    },
+    {
+      "name": "Generics__59.cpp",
+      "size_class": "medium",
+      "src_bytes": 941703,
+      "obj_bytes": 310248,
+      "elapsed_ms": 12949.0
+    }
+  ],
+  "notes": "Fast optimization (-O1) across all TUs"
+}

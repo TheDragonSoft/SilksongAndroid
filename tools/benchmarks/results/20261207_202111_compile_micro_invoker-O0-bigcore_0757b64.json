@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "kind": "compile_micro",
+  "label": "invoker-O0-bigcore",
+  "experiment_group": "invoker_36mb",
+  "timestamp": "2026-12-07T18:21:11+00:00",
+  "git": {
+    "sha": "0757b64",
+    "sha_full": "0757b6413b805c6778cb4fdb48733d6425b6c526",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "R92Y8037R1X",
+    "manufacturer": "samsung",
+    "model": "SM-X210",
+    "device": "gta9pwifi",
+    "android_release": "16",
+    "api_level": "36",
+    "abilist": "arm64-v8a,armeabi-v7a,armeabi",
+    "cores": 8,
+    "mem_total_mb": 7401,
+    "mem_avail_mb": 3988,
+    "data_total_mb": 110308,
+    "data_free_mb": 35946,
+    "is_emulator": false
+  },
+  "config": {
+    "opt": "-O0",
+    "affinity": "taskset c0",
+    "pch": true,
+    "jobs": 1,
+    "tu_count": 1
+  },
+  "summary": {
+    "wall_ms": 53408.0,
+    "tu_sum_ms": 53408.0,
+    "invoker_table_ms": 53408.0,
+    "src_total_bytes": 36037064,
+    "obj_total_bytes": 23614776,
+    "src_kb_per_s": 658.94
+  },
+  "tus": [
+    {
+      "name": "Il2CppInvokerTable.cpp",
+      "size_class": "monster_36mb",
+      "src_bytes": 36037064,
+      "obj_bytes": 23614776,
+      "elapsed_ms": 53408.0
+    }
+  ],
+  "notes": "36 MB Il2CppInvokerTable.cpp at -O0 + taskset c0 (Kryo 660 Gold big cores)"
+}

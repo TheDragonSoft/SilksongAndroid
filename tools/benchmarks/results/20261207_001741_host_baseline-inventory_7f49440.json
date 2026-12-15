@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "kind": "host",
+  "label": "baseline-inventory",
+  "timestamp": "2026-12-06T22:17:41+00:00",
+  "git": {
+    "sha": "7f49440",
+    "sha_full": "7f49440e9da14b5c299d7834a3620d99696f4c03",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "host": {
+    "os": "Windows",
+    "os_release": "11",
+    "machine": "AMD64",
+    "cpu_count": 12,
+    "python": "3.14.7"
+  },
+  "execution_mode": "inventory_only",
+  "depot_inventory": {
+    "data_dir_name": "Hollow Knight Silksong_Data",
+    "total_files": 2232,
+    "total_bytes": 8162368350,
+    "total_mb": 7784.24,
+    "managed_dll_count": 137,
+    "managed_bytes": 40824832,
+    "bundle_count": 2068,
+    "bundle_bytes": 8085287600,
+    "bundle_mb": 7710.73,
+    "shader_asset_bytes": {
+      "globalgamemanagers.assets": 900964,
+      "resources.assets": 15007492,
+      "sharedassets0.assets": 392
+    },
+    "scan_ms": 89.95
+  }
+}

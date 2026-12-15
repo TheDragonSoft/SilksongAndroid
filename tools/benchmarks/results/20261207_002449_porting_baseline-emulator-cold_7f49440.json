@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "kind": "porting",
+  "label": "baseline-emulator-cold",
+  "timestamp": "2026-12-06T22:24:49+00:00",
+  "git": {
+    "sha": "7f49440",
+    "sha_full": "7f49440e9da14b5c299d7834a3620d99696f4c03",
+    "branch": "feat/benchmarks",
+    "dirty": true,
+    "version": "2.2.0"
+  },
+  "device": {
+    "serial": "emulator-5554",
+    "manufacturer": "Google",
+    "model": "sdk_gphone64_x86_64",
+    "device": "emu64xa",
+    "android_release": "17",
+    "api_level": "37",
+    "abilist": "x86_64,arm64-v8a",
+    "cores": 4,
+    "mem_total_mb": 5922,
+    "mem_avail_mb": 4234,
+    "data_total_mb": 28050,
+    "data_free_mb": 18964,
+    "is_emulator": true
+  },
+  "depot_push": null,
+  "stages": {
+    "depot_download": {
+      "status": "skipped",
+      "ms": 0
+    },
+    "engine_switch": {
+      "status": "ok",
+      "ms": 64
+    },
+    "unity_fetch": {
+      "status": "ok",
+      "ms": 368502
+    },
+    "unity_dex": {
+      "status": "ok",
+      "ms": 4511
+    },
+    "engine_stage": {
+      "status": "ok",
+      "ms": 167
+    },
+    "toolchain_fetch": {
+      "status": "error",
+      "ms": 70605
+    },
+    "port_total": {
+      "status": "error",
+      "ms": 443896
+    }
+  },
+  "il2cpp": {
+    "oom_retries": 0
+  },
+  "libil2cpp": {},
+  "compile_phases": {},
+  "artifacts": {}
+}
